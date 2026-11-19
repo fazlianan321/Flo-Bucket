@@ -1,10 +1,6 @@
 import 'package:flutter/material.dart';
 import 'main_navigation.dart';
 
-// ============================================================
-// COMMIT 1: Initialize Flo Bucket Welcome Screen
-// ============================================================
-
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key});
 
@@ -14,3 +10,20 @@ class WelcomeScreen extends StatelessWidget {
   static const Color darkPink = Color(0xFFAD5269);
   static const Color textColor = Color(0xFF874754);
   static const Color muted = Color(0xFF907B7C);
+
+   void _openApp(BuildContext context, {bool login = false}) {
+    Navigator.pushReplacement(
+      context,
+      PageRouteBuilder(
+        pageBuilder: (_, animation, secondaryAnimation) =>
+            MainNavigation(startWithLogin: login),
+        transitionsBuilder: (_, animation, secondaryAnimation, child) {
+          return FadeTransition(
+            opacity: animation,
+            child: child,
+          );
+        },
+        transitionDuration: const Duration(milliseconds: 600),
+      ),
+    );
+  }
