@@ -27,3 +27,22 @@ class WelcomeScreen extends StatelessWidget {
       ),
     );
   }
+@override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: ivory,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: constraints.maxHeight,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 25,
+                    vertical: 12,
+                  ),
+                  child: Column(
+                    children: [
