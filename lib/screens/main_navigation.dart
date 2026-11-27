@@ -11,7 +11,12 @@ import 'login_screen.dart';
 import 'admin_dashboard_screen.dart';
 
 class MainNavigation extends StatefulWidget {
-  const MainNavigation({super.key});
+  final bool startWithLogin;
+
+  const MainNavigation({
+    super.key,
+    this.startWithLogin = false,
+  });
 
   @override
   State<MainNavigation> createState() => _MainNavigationState();
@@ -26,7 +31,18 @@ class _MainNavigationState extends State<MainNavigation> {
 
   String customerName = '';
   String customerEmail = '';
+  @override
+  void initState() {
+    super.initState();
 
+    if (widget.startWithLogin) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _openLogin(targetIndex: 0);
+        }
+      });
+    }
+  }
   bool _requiresLogin(int index) {
     return index == 2 || index == 3 || index == 4;
   }

@@ -1,6 +1,8 @@
+
 import 'package:flutter/material.dart';
+
 import 'theme/app_theme.dart';
-import 'screens/main_navigation.dart';
+import 'screens/welcome_screen.dart';
 
 class FloBucketApp extends StatelessWidget {
   const FloBucketApp({super.key});
@@ -11,7 +13,7 @@ class FloBucketApp extends StatelessWidget {
       title: 'Flo Bucket',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      home: const MainNavigation(),
+      home: const WelcomeScreen(),
     );
   }
 }
