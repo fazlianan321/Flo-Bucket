@@ -1,205 +1,124 @@
+import 'dart:typed_data';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
+import '../models/flower_product.dart';
+import '../services/product_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/currency_formatter.dart';
 
-class AdminDashboardScreen extends StatelessWidget {
+class AdminDashboardScreen extends StatefulWidget {
   final VoidCallback onLogout;
 
-  const AdminDashboardScreen({
-    super.key,
-    required this.onLogout,
-  });
+  const AdminDashboardScreen({super.key, required this.onLogout});
 
-  Future<void> _confirmLogout(BuildContext context) async {
-    final shouldLogout = await showDialog<bool>(
+  @override
+  State<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
+}
+
+class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
+  int _selectedIndex = 0;
+  bool _seeding = false;
+
+  static const _sections = [
+    _AdminSection('Overview', Icons.space_dashboard_rounded),
+    _AdminSection('Produk', Icons.local_florist_rounded),
+    _AdminSection('Pesanan', Icons.shopping_bag_rounded),
+    _AdminSection('Pelanggan', Icons.people_alt_rounded),
+    _AdminSection('Kategori', Icons.category_rounded),
+    _AdminSection('Laporan', Icons.insert_chart_rounded),
+  ];
+
+  @override
+void initState() {
+  super.initState();
+}
+
+  
+
+  Future<void> _confirmLogout() async {
+    final result = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          backgroundColor: AppColors.background,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
+      builder: (context) => AlertDialog(
+        backgroundColor: AppColors.background,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+        ),
+        title: const Text(
+          'Keluar dari Admin?',
+          style: TextStyle(
+            color: AppColors.text,
+            fontWeight: FontWeight.w800,
           ),
-          title: const Row(
-            children: [
-              Icon(
-                Icons.logout_rounded,
-                color: AppColors.pinkDark,
-              ),
-              SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Keluar dari Admin?',
-                  style: TextStyle(
-                    color: AppColors.text,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 18,
-                  ),
-                ),
-              ),
-            ],
+        ),
+        content: const Text(
+          'Kamu akan keluar dari ruang pengelolaan Flo Bucket.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
           ),
-          content: const Text(
-            'Kamu akan kembali ke halaman utama Flo Bucket.',
-            style: TextStyle(
-              color: AppColors.muted,
-              height: 1.6,
-              fontSize: 13,
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.pinkDark,
             ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Keluar'),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text(
-                'Batal',
-                style: TextStyle(color: AppColors.muted),
-              ),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.pinkDark,
-                foregroundColor: Colors.white,
-              ),
-              child: const Text('Ya, Keluar'),
-            ),
-          ],
-        );
-      },
+        ],
+      ),
     );
 
-    if (shouldLogout == true) {
-      onLogout();
-    }
-  }
-
-  void _showMenuInformation(
-    BuildContext context, {
-    required String title,
-    required String description,
-    required IconData icon,
-  }) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (sheetContext) {
-        return Container(
-          padding: const EdgeInsets.fromLTRB(24, 14, 24, 28),
-          decoration: const BoxDecoration(
-            color: AppColors.background,
-            borderRadius: BorderRadius.vertical(
-              top: Radius.circular(28),
-            ),
-          ),
-          child: SafeArea(
-            top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 42,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.textLight,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-                const SizedBox(height: 24),
-                Container(
-                  width: 68,
-                  height: 68,
-                  decoration: BoxDecoration(
-                    color: AppColors.pinkLight,
-                    borderRadius: BorderRadius.circular(22),
-                  ),
-                  child: Icon(
-                    icon,
-                    size: 32,
-                    color: AppColors.pinkDark,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  title,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: AppColors.text,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  description,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: AppColors.muted,
-                    fontSize: 12,
-                    height: 1.7,
-                  ),
-                ),
-                const SizedBox(height: 22),
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: FilledButton(
-                    onPressed: () => Navigator.pop(sheetContext),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.pinkDark,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                    child: const Text('Mengerti'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
+    if (result == true) widget.onLogout();
   }
 
   @override
   Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+
     return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        titleSpacing: 20,
-        title: const Row(
+  backgroundColor: AppColors.background,
+  appBar: AppBar(
+    automaticallyImplyLeading: false,
+    backgroundColor: Colors.white,
+    surfaceTintColor: Colors.transparent,
+    elevation: 0,
+    title: Row(
           children: [
-            Icon(
-              Icons.local_florist_rounded,
-              color: AppColors.pinkDark,
-              size: 27,
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: AppColors.pinkLight,
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: const Icon(
+                Icons.local_florist_rounded,
+                color: AppColors.pinkDark,
+              ),
             ),
-            SizedBox(width: 10),
-            Column(
+            const SizedBox(width: 11),
+            const Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   'Flo Bucket',
                   style: TextStyle(
-                    color: AppColors.text,
-                    fontSize: 17,
+                    fontSize: 16,
                     fontWeight: FontWeight.w900,
-                    letterSpacing: -0.4,
+                    color: AppColors.text,
                   ),
                 ),
                 Text(
-                  'ADMINISTRATION',
+                  'ADMIN WORKSPACE',
                   style: TextStyle(
-                    color: AppColors.muted,
                     fontSize: 8,
                     letterSpacing: 1.8,
-                    fontWeight: FontWeight.w700,
+                    color: AppColors.muted,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
               ],
@@ -207,152 +126,351 @@ class AdminDashboardScreen extends StatelessWidget {
           ],
         ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: IconButton(
-              tooltip: 'Keluar',
-              onPressed: () => _confirmLogout(context),
-              style: IconButton.styleFrom(
-                backgroundColor: AppColors.pinkLight.withValues(
-                  alpha: 0.65,
-                ),
-                foregroundColor: AppColors.pinkDark,
-              ),
-              icon: const Icon(Icons.logout_rounded, size: 20),
+          if (!wide)
+            PopupMenuButton<int>(
+              icon: const Icon(Icons.menu_rounded),
+              onSelected: (value) {
+                setState(() => _selectedIndex = value);
+              },
+              itemBuilder: (_) => [
+                for (var i = 0; i < _sections.length; i++)
+                  PopupMenuItem(
+                    value: i,
+                    child: Row(
+                      children: [
+                        Icon(
+                          _sections[i].icon,
+                          size: 19,
+                          color: AppColors.pinkDark,
+                        ),
+                        const SizedBox(width: 10),
+                        Text(_sections[i].title),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          IconButton(
+            tooltip: 'Keluar',
+            onPressed: _confirmLogout,
+            icon: const Icon(
+              Icons.logout_rounded,
+              color: AppColors.pinkDark,
             ),
           ),
+          const SizedBox(width: 8),
         ],
       ),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final width = constraints.maxWidth;
-          final wide = width >= 1000;
-          final medium = width >= 650;
-
-          final horizontalPadding = wide
-              ? 36.0
-              : medium
-                  ? 26.0
-                  : 18.0;
-
-          return SingleChildScrollView(
-            physics: const BouncingScrollPhysics(),
-            padding: EdgeInsets.fromLTRB(
-              horizontalPadding,
-              28,
-              horizontalPadding,
-              32,
-            ),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1280),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildPageHeading(),
-                    const SizedBox(height: 24),
-                    _buildWelcomeBanner(wide: wide),
-                    const SizedBox(height: 30),
-                    _buildSectionHeading(
-                      title: 'Ringkasan Bisnis',
-                      subtitle: 'Gambaran umum aktivitas toko.',
-                      icon: Icons.insights_rounded,
-                    ),
-                    const SizedBox(height: 16),
-                    _buildStatsGrid(
-                      crossAxisCount: wide ? 4 : medium ? 2 : 2,
-                      compact: !medium,
-                    ),
-                    const SizedBox(height: 32),
-                    _buildSectionHeading(
-                      title: 'Manajemen Toko',
-                      subtitle: 'Akses cepat ke pengelolaan toko.',
-                      icon: Icons.grid_view_rounded,
-                    ),
-                    const SizedBox(height: 16),
-                    _buildManagementGrid(
-                      context,
-                      crossAxisCount: wide ? 3 : medium ? 2 : 2,
-                    ),
-                    const SizedBox(height: 28),
-                    _buildDemoNotice(),
-                    const SizedBox(height: 24),
-                    _buildFooter(),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildPageHeading() {
-    return const Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Dashboard Admin',
-          style: TextStyle(
-            color: AppColors.text,
-            fontSize: 29,
-            fontWeight: FontWeight.w900,
-            letterSpacing: -1,
-          ),
-        ),
-        SizedBox(height: 7),
-        Text(
-          'Kelola toko bunga dan pantau aktivitas Flo Bucket.',
-          style: TextStyle(
-            color: AppColors.muted,
-            fontSize: 12,
-            height: 1.6,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildWelcomeBanner({required bool wide}) {
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(wide ? 30 : 23),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color(0xFFAD496F),
-            Color(0xFFD96C91),
-            Color(0xFFE99CB5),
-          ],
-        ),
-        borderRadius: BorderRadius.circular(26),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.pinkDark.withValues(alpha: 0.17),
-            blurRadius: 24,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Stack(
+      body: Row(
         children: [
-          Positioned(
-            right: -14,
-            top: -25,
-            child: Icon(
-              Icons.local_florist_rounded,
-              size: wide ? 170 : 125,
-              color: Colors.white.withValues(alpha: 0.10),
+          if (wide) _buildSidebar(),
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 280),
+              switchInCurve: Curves.easeOutCubic,
+              child: KeyedSubtree(
+                key: ValueKey(_selectedIndex),
+                child: _buildSelectedPage(),
+              ),
             ),
           ),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSidebar() {
+    return Container(
+      width: 238,
+      color: Colors.white,
+      padding: const EdgeInsets.fromLTRB(16, 24, 16, 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(12, 0, 12, 18),
+            child: Text(
+              'MENU UTAMA',
+              style: TextStyle(
+                fontSize: 9,
+                letterSpacing: 1.8,
+                fontWeight: FontWeight.w900,
+                color: AppColors.textLight,
+              ),
+            ),
+          ),
+          for (var i = 0; i < _sections.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: _SidebarItem(
+                title: _sections[i].title,
+                icon: _sections[i].icon,
+                selected: _selectedIndex == i,
+                onTap: () {
+                  setState(() => _selectedIndex = i);
+                },
+              ),
+            ),
+          const Spacer(),
+          Container(
+            padding: const EdgeInsets.all(15),
+            decoration: BoxDecoration(
+              color: AppColors.background,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.spa_rounded,
+                  color: AppColors.roseGold,
+                  size: 23,
+                ),
+                SizedBox(height: 9),
+                Text(
+                  'Grow beautifully.',
+                  style: TextStyle(
+                    color: AppColors.text,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12,
+                  ),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  'Kelola toko dengan sentuhan personal.',
+                  style: TextStyle(
+                    color: AppColors.muted,
+                    fontSize: 10,
+                    height: 1.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSelectedPage() {
+    switch (_selectedIndex) {
+      case 1:
+        return const _ProductsPage();
+      case 2:
+        return const _OrdersPage();
+      case 3:
+        return const _CustomersPage();
+      case 4:
+        return const _CategoriesPage();
+      case 5:
+        return const _ReportsPage();
+      default:
+        return const _OverviewPage();
+    }
+  }
+}
+
+class _AdminSection {
+  final String title;
+  final IconData icon;
+
+  const _AdminSection(this.title, this.icon);
+}
+
+class _SidebarItem extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _SidebarItem({
+    required this.title,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.pinkLight : Colors.transparent,
+      borderRadius: BorderRadius.circular(13),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(13),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: 13,
+            vertical: 13,
+          ),
+          child: Row(
             children: [
-              Expanded(
-                child: Column(
+              Icon(
+                icon,
+                size: 19,
+                color: selected ? AppColors.pinkDark : AppColors.muted,
+              ),
+              const SizedBox(width: 12),
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight:
+                      selected ? FontWeight.w800 : FontWeight.w600,
+                  color: selected ? AppColors.pinkDark : AppColors.muted,
+                ),
+              ),
+              const Spacer(),
+              if (selected)
+                Container(
+                  width: 5,
+                  height: 5,
+                  decoration: const BoxDecoration(
+                    color: AppColors.pinkDark,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AdminPage extends StatelessWidget {
+  final String eyebrow;
+  final String title;
+  final String subtitle;
+  final Widget child;
+  final Widget? action;
+
+  const _AdminPage({
+    required this.eyebrow,
+    required this.title,
+    required this.subtitle,
+    required this.child,
+    this.action,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final horizontal = width >= 1200
+        ? 38.0
+        : width >= 650
+            ? 26.0
+            : 17.0;
+
+    return SingleChildScrollView(
+      physics: const BouncingScrollPhysics(),
+      padding: EdgeInsets.fromLTRB(horizontal, 28, horizontal, 36),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1320),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                eyebrow.toUpperCase(),
+                style: const TextStyle(
+                  color: AppColors.roseGold,
+                  fontSize: 9,
+                  letterSpacing: 2,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: const TextStyle(
+                            color: AppColors.text,
+                            fontSize: 27,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -0.8,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          subtitle,
+                          style: const TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 11,
+                            height: 1.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (action != null) ...[
+                    const SizedBox(width: 12),
+                    action!,
+                  ],
+                ],
+              ),
+              const SizedBox(height: 25),
+              child,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _OverviewPage extends StatelessWidget {
+  const _OverviewPage();
+
+  @override
+  Widget build(BuildContext context) {
+    return _AdminPage(
+      eyebrow: 'Flo Bucket / Overview',
+      title: 'Dashboard Admin',
+      subtitle: 'Pantau performa toko dan kelola aktivitas harianmu.',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(25),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [
+                  Color(0xFFAD496F),
+                  Color(0xFFD96C91),
+                  Color(0xFFE9A6BB),
+                ],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.pinkDark.withValues(alpha: .15),
+                  blurRadius: 25,
+                  offset: const Offset(0, 10),
+                ),
+              ],
+            ),
+            child: Stack(
+              children: [
+                const Positioned(
+                  right: 0,
+                  top: -16,
+                  child: Icon(
+                    Icons.local_florist_rounded,
+                    size: 125,
+                    color: Color(0x25FFFFFF),
+                  ),
+                ),
+                Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Container(
@@ -361,371 +479,137 @@ class AdminDashboardScreen extends StatelessWidget {
                         vertical: 7,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.18),
+                        color: Colors.white.withValues(alpha: .18),
                         borderRadius: BorderRadius.circular(30),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.20),
+                      ),
+                      child: const Text(
+                        'YOUR STORE, YOUR STORY',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 8,
+                          letterSpacing: 1.4,
+                          fontWeight: FontWeight.w900,
                         ),
                       ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.waving_hand_rounded,
-                            size: 14,
-                            color: Colors.white,
-                          ),
-                          SizedBox(width: 7),
-                          Text(
-                            'ADMIN WORKSPACE',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 9,
-                              letterSpacing: 1.1,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ],
-                      ),
                     ),
-                    const SizedBox(height: 17),
-                    Text(
-                      'Welcome back,\nAdmin!',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: wide ? 31 : 25,
-                        height: 1.15,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -0.7,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 16),
                     const Text(
-                      'Saatnya membuat pengalaman belanja bunga '
-                      'menjadi lebih istimewa.',
+                      'Welcome back, Admin!',
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: 12,
-                        height: 1.7,
+                        fontSize: 25,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -.6,
+                      ),
+                    ),
+                    const SizedBox(height: 7),
+                    const Text(
+                      'Setiap rangkaian bunga punya cerita. Kelola semuanya dari satu tempat.',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        height: 1.6,
                       ),
                     ),
                   ],
                 ),
-              ),
-              if (wide) ...[
-                const SizedBox(width: 20),
-                Container(
-                  width: 112,
-                  height: 112,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.14),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.25),
-                      width: 1.5,
-                    ),
-                  ),
-                  child: const Icon(
-                    Icons.spa_rounded,
-                    color: Colors.white,
-                    size: 61,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSectionHeading({
-    required String title,
-    required String subtitle,
-    required IconData icon,
-  }) {
-    return Row(
-      children: [
-        Container(
-          width: 43,
-          height: 43,
-          decoration: BoxDecoration(
-            color: AppColors.pinkLight,
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Icon(
-            icon,
-            color: AppColors.pinkDark,
-            size: 22,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  color: AppColors.text,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                subtitle,
-                style: const TextStyle(
-                  color: AppColors.muted,
-                  fontSize: 11,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStatsGrid({
-    required int crossAxisCount,
-    required bool compact,
-  }) {
-    final stats = [
-      _StatData(
-        title: 'Total Penjualan',
-        value: formatRupiah(12500000),
-        icon: Icons.payments_outlined,
-        note: 'Data contoh',
-        iconColor: AppColors.green,
-      ),
-      _StatData(
-        title: 'Pesanan',
-        value: '48',
-        icon: Icons.shopping_bag_outlined,
-        note: 'Data contoh',
-        iconColor: AppColors.pinkDark,
-      ),
-      _StatData(
-        title: 'Produk',
-        value: '26',
-        icon: Icons.local_florist_outlined,
-        note: 'Data contoh',
-        iconColor: AppColors.roseGold,
-      ),
-      _StatData(
-        title: 'Pelanggan',
-        value: '120',
-        icon: Icons.people_outline_rounded,
-        note: 'Data contoh',
-        iconColor: const Color(0xFF7D82B5),
-      ),
-    ];
-
-    return GridView.builder(
-      itemCount: stats.length,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: crossAxisCount,
-        crossAxisSpacing: 13,
-        mainAxisSpacing: 13,
-        mainAxisExtent: compact ? 155 : 165,
-      ),
-      itemBuilder: (context, index) {
-        return _StatCard(data: stats[index]);
-      },
-    );
-  }
-
-  Widget _buildManagementGrid(
-    BuildContext context, {
-    required int crossAxisCount,
-  }) {
-    final menus = [
-      _ManagementData(
-        title: 'Produk',
-        subtitle: 'Kelola katalog bunga',
-        icon: Icons.inventory_2_outlined,
-        description:
-            'Menu ini nantinya digunakan untuk menambah, mengubah, '
-            'menghapus, dan mengatur informasi produk bunga. '
-            'Fitur belum terhubung dengan database.',
-      ),
-      _ManagementData(
-        title: 'Pesanan',
-        subtitle: 'Pantau pesanan pelanggan',
-        icon: Icons.receipt_long_outlined,
-        description:
-            'Menu ini nantinya menampilkan daftar pesanan dan status '
-            'pemesanan pelanggan. Data pesanan nyata belum tersedia.',
-      ),
-      _ManagementData(
-        title: 'Kategori',
-        subtitle: 'Atur kategori produk',
-        icon: Icons.category_outlined,
-        description:
-            'Menu untuk mengatur kategori bunga dan jenis produk. '
-            'Pengelolaan kategori belum terhubung ke penyimpanan data.',
-      ),
-      _ManagementData(
-        title: 'Promosi',
-        subtitle: 'Kelola diskon dan promo',
-        icon: Icons.local_offer_outlined,
-        description:
-            'Menu ini direncanakan untuk mengatur promosi dan diskon '
-            'produk. Fitur promosi belum diimplementasikan.',
-      ),
-      _ManagementData(
-        title: 'Pengguna',
-        subtitle: 'Lihat akun pengguna',
-        icon: Icons.people_alt_outlined,
-        description:
-            'Menu ini nantinya digunakan untuk melihat dan mengelola '
-            'data pengguna. Daftar pengguna nyata belum tersedia.',
-      ),
-      _ManagementData(
-        title: 'Laporan',
-        subtitle: 'Ringkasan aktivitas bisnis',
-        icon: Icons.bar_chart_rounded,
-        description:
-            'Menu laporan direncanakan untuk merangkum penjualan, '
-            'pesanan, dan aktivitas bisnis. Angka yang ada saat ini '
-            'masih merupakan data demo.',
-      ),
-    ];
-
-    return GridView.builder(
-      itemCount: menus.length,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: crossAxisCount,
-        crossAxisSpacing: 13,
-        mainAxisSpacing: 13,
-        mainAxisExtent: 157,
-      ),
-      itemBuilder: (context, index) {
-        final item = menus[index];
-
-        return _ManagementCard(
-          data: item,
-          onTap: () => _showMenuInformation(
-            context,
-            title: item.title,
-            description: item.description,
-            icon: item.icon,
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildDemoNotice() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(17),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFF4E8),
-        borderRadius: BorderRadius.circular(19),
-        border: Border.all(
-          color: const Color(0xFFF0D9BC),
-        ),
-      ),
-      child: const Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            Icons.info_outline_rounded,
-            color: Color(0xFFAD7846),
-            size: 22,
-          ),
-          SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Mode Demo',
-                  style: TextStyle(
-                    color: AppColors.text,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                SizedBox(height: 5),
-                Text(
-                  'Statistik pada dashboard ini adalah data contoh. '
-                  'Pengelolaan data nyata membutuhkan database, '
-                  'backend, dan autentikasi yang aman.',
-                  style: TextStyle(
-                    color: AppColors.muted,
-                    fontSize: 11,
-                    height: 1.7,
-                  ),
-                ),
               ],
             ),
           ),
-        ],
-      ),
-    );
-  }
+          const SizedBox(height: 25),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final columns = constraints.maxWidth >= 850
+                  ? 4
+                  : constraints.maxWidth >= 480
+                      ? 2
+                      : 1;
 
-  Widget _buildFooter() {
-    return Center(
-      child: Column(
-        children: [
-          const Icon(
-            Icons.local_florist_rounded,
-            color: AppColors.roseGold,
-            size: 23,
+              return GridView.count(
+                crossAxisCount: columns,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                crossAxisSpacing: 13,
+                mainAxisSpacing: 13,
+                childAspectRatio: columns == 1 ? 3.2 : 1.55,
+                children: [
+                  _MetricCard(
+                    title: 'Total Produk',
+                    icon: Icons.local_florist_outlined,
+                    color: AppColors.pinkDark,
+                    stream: FirebaseFirestore.instance
+                        .collection('products')
+                        .snapshots(),
+                    value: (s) => '${s.docs.length}',
+                    foot: 'Produk dalam katalog',
+                  ),
+                  _MetricCard(
+                    title: 'Pesanan',
+                    icon: Icons.shopping_bag_outlined,
+                    color: AppColors.roseGold,
+                    stream: FirebaseFirestore.instance
+                        .collection('orders')
+                        .snapshots(),
+                    value: (s) => '${s.docs.length}',
+                    foot: 'Total pesanan masuk',
+                  ),
+                  _MetricCard(
+                    title: 'Pelanggan',
+                    icon: Icons.people_outline_rounded,
+                    color: AppColors.green,
+                    stream: FirebaseFirestore.instance
+                        .collection('users')
+                        .where('role', isEqualTo: 'customer')
+                        .snapshots(),
+                    value: (s) => '${s.docs.length}',
+                    foot: 'Akun pelanggan',
+                  ),
+                  _MetricCard(
+                    title: 'Menunggu',
+                    icon: Icons.pending_actions_rounded,
+                    color: const Color(0xFF8B83B8),
+                    stream: FirebaseFirestore.instance
+                        .collection('orders')
+                        .where(
+                          'status',
+                          whereIn: ['pending', 'Menunggu', 'menunggu'],
+                        )
+                        .snapshots(),
+                    value: (s) => '${s.docs.length}',
+                    foot: 'Perlu diproses',
+                  ),
+                ],
+              );
+            },
           ),
-          const SizedBox(height: 7),
-          const Text(
-            'FLO BUCKET',
-            style: TextStyle(
-              color: AppColors.text,
-              fontSize: 10,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 3,
-            ),
+          const SizedBox(height: 27),
+          const _SectionHeading(
+            title: 'Pesanan terbaru',
+            subtitle: 'Aktivitas transaksi yang masuk ke toko.',
           ),
-          const SizedBox(height: 5),
-          Text(
-            'Admin workspace · Made with love',
-            style: TextStyle(
-              color: AppColors.muted.withValues(alpha: 0.9),
-              fontSize: 10,
-            ),
-          ),
+          const SizedBox(height: 13),
+          const _RecentOrders(limit: 5),
         ],
       ),
     );
   }
 }
 
-class _StatData {
+class _MetricCard extends StatelessWidget {
   final String title;
-  final String value;
   final IconData icon;
-  final String note;
-  final Color iconColor;
+  final Color color;
+  final Stream<QuerySnapshot<Map<String, dynamic>>> stream;
+  final String Function(QuerySnapshot<Map<String, dynamic>>) value;
+  final String foot;
 
-  const _StatData({
+  const _MetricCard({
     required this.title,
-    required this.value,
     required this.icon,
-    required this.note,
-    required this.iconColor,
-  });
-}
-
-class _StatCard extends StatelessWidget {
-  final _StatData data;
-
-  const _StatCard({
-    required this.data,
+    required this.color,
+    required this.stream,
+    required this.value,
+    required this.foot,
   });
 
   @override
@@ -734,85 +618,416 @@ class _StatCard extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(21),
+        borderRadius: BorderRadius.circular(19),
         border: Border.all(color: AppColors.divider),
         boxShadow: [
           BoxShadow(
-            color: AppColors.text.withValues(alpha: 0.025),
-            blurRadius: 15,
+            color: AppColors.text.withValues(alpha: .025),
+            blurRadius: 16,
             offset: const Offset(0, 5),
           ),
         ],
       ),
+      child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: stream,
+        builder: (context, snapshot) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 37,
+                    height: 37,
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: .11),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(icon, color: color, size: 20),
+                  ),
+                  const Spacer(),
+                  const Icon(
+                    Icons.north_east_rounded,
+                    size: 16,
+                    color: AppColors.textLight,
+                  ),
+                ],
+              ),
+              Text(
+                snapshot.hasError
+                    ? '—'
+                    : snapshot.hasData
+                        ? value(snapshot.data!)
+                        : '...',
+                style: const TextStyle(
+                  color: AppColors.text,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -.6,
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: AppColors.text,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    foot,
+                    style: const TextStyle(
+                      color: AppColors.muted,
+                      fontSize: 9,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _SectionHeading extends StatelessWidget {
+  final String title;
+  final String subtitle;
+
+  const _SectionHeading({
+    required this.title,
+    required this.subtitle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            color: AppColors.text,
+            fontSize: 16,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          subtitle,
+          style: const TextStyle(
+            color: AppColors.muted,
+            fontSize: 10,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RecentOrders extends StatelessWidget {
+  final int limit;
+
+  const _RecentOrders({required this.limit});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('orders')
+          .orderBy('createdAt', descending: true)
+          .limit(limit)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const _InfoPanel(
+            text: 'Data pesanan belum dapat dimuat. Periksa Firestore Rules dan struktur koleksi orders.',
+          );
+        }
+
+        if (!snapshot.hasData) {
+          return const _LoadingPanel();
+        }
+
+        if (snapshot.data!.docs.isEmpty) {
+          return const _InfoPanel(
+            text: 'Belum ada pesanan yang masuk. Pesanan pelanggan akan tampil di sini.',
+          );
+        }
+
+        return _Panel(
+          child: Column(
+            children: [
+              for (final doc in snapshot.data!.docs) ...[
+                _OrderRow(data: doc.data(), id: doc.id),
+                if (doc.id != snapshot.data!.docs.last.id)
+                  const Divider(
+                    height: 1,
+                    color: AppColors.divider,
+                  ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ProductsPage extends StatelessWidget {
+  const _ProductsPage();
+
+  @override
+  Widget build(BuildContext context) {
+    return _AdminPage(
+      eyebrow: 'Catalog management',
+      title: 'Kelola Produk',
+      subtitle:
+          'Tambah bunga baru, perbarui harga dan stok, atau sembunyikan produk dari pelanggan.',
+      action: FilledButton.icon(
+        onPressed: () => _showProductEditor(context),
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColors.pinkDark,
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(
+            horizontal: 15,
+            vertical: 13,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(13),
+          ),
+        ),
+        icon: const Icon(Icons.add_rounded, size: 18),
+        label: const Text(
+          'Tambah Produk',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ),
+      child: StreamBuilder<List<FlowerProduct>>(
+        stream: ProductService.instance.watchAllProducts(),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return const _InfoPanel(
+              text: 'Produk gagal dimuat. Pastikan Firestore Rules mengizinkan admin membaca koleksi products.',
+            );
+          }
+
+          if (!snapshot.hasData) {
+            return const _LoadingPanel();
+          }
+
+          final products = snapshot.data!;
+
+          if (products.isEmpty) {
+            return const _InfoPanel(
+              text: 'Belum ada produk. Tekan Tambah Produk untuk mulai mengisi katalog.',
+            );
+          }
+
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final columns = constraints.maxWidth >= 1050
+                  ? 3
+                  : constraints.maxWidth >= 620
+                      ? 2
+                      : 1;
+
+              return GridView.builder(
+                itemCount: products.length,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate:
+                    SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  crossAxisSpacing: 14,
+                  mainAxisSpacing: 14,
+                  mainAxisExtent: 290,
+                ),
+                itemBuilder: (context, index) {
+                  return _ProductAdminCard(
+                    product: products[index],
+                  );
+                },
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ProductAdminCard extends StatelessWidget {
+  final FlowerProduct product;
+
+  const _ProductAdminCard({required this.product});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.divider),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Container(
-                width: 39,
-                height: 39,
-                decoration: BoxDecoration(
-                  color: data.iconColor.withValues(alpha: 0.11),
-                  borderRadius: BorderRadius.circular(13),
+          Expanded(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                product.image.isEmpty
+                    ? Container(
+                        color: AppColors.pinkLight,
+                        child: const Icon(
+                          Icons.local_florist_rounded,
+                          size: 45,
+                          color: AppColors.pinkDark,
+                        ),
+                      )
+                    : Image.network(
+                        product.image,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) {
+                          return Container(
+                            color: AppColors.pinkLight,
+                            child: const Icon(
+                              Icons.broken_image_outlined,
+                              color: AppColors.pinkDark,
+                              size: 36,
+                            ),
+                          );
+                        },
+                      ),
+                Positioned(
+                  left: 10,
+                  top: 10,
+                  child: _StatusPill(
+                    label: product.isActive
+                        ? 'Aktif'
+                        : 'Disembunyikan',
+                    active: product.isActive,
+                  ),
                 ),
-                child: Icon(
-                  data.icon,
-                  color: data.iconColor,
-                  size: 21,
+                Positioned(
+                  right: 8,
+                  top: 8,
+                  child: PopupMenuButton<String>(
+                    color: Colors.white,
+                    onSelected: (value) async {
+                      switch (value) {
+                        case 'edit':
+                          await _showProductEditor(
+                            context,
+                            product: product,
+                          );
+                          break;
+
+                        case 'delete':
+                          if (!context.mounted) return;
+                          await _deleteProduct(context, product);
+                          break;
+
+                        case 'toggle':
+                          if (!context.mounted) return;
+                          await _toggleProduct(context, product);
+                          break;
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(
+                        value: 'edit',
+                        child: Text('Edit produk'),
+                      ),
+                      PopupMenuItem(
+                        value: 'toggle',
+                        child: Text(
+                          product.isActive
+                              ? 'Sembunyikan'
+                              : 'Tampilkan',
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        value: 'delete',
+                        child: Text('Hapus produk'),
+                      ),
+                    ],
+                    child: Container(
+                      padding: const EdgeInsets.all(7),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: .94),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.more_horiz_rounded,
+                        color: AppColors.text,
+                        size: 20,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-              const Icon(
-                Icons.more_horiz_rounded,
-                color: AppColors.textLight,
-                size: 20,
-              ),
-            ],
-          ),
-          const Spacer(),
-          Text(
-            data.value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: AppColors.text,
-              fontSize: 19,
-              fontWeight: FontWeight.w900,
-              letterSpacing: -0.5,
+              ],
             ),
           ),
-          const SizedBox(height: 5),
-          Text(
-            data.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: AppColors.muted,
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 13),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  product.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppColors.text,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 13,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  product.category,
+                  style: const TextStyle(
+                    color: AppColors.muted,
+                    fontSize: 10,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        formatRupiah(product.price),
+                        style: const TextStyle(
+                          color: AppColors.pinkDark,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      'Stok ${product.stock}',
+                      style: const TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 7),
-          Row(
-            children: [
-              Container(
-                width: 6,
-                height: 6,
-                decoration: BoxDecoration(
-                  color: data.iconColor,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                data.note,
-                style: const TextStyle(
-                  color: AppColors.muted,
-                  fontSize: 9,
-                ),
-              ),
-            ],
           ),
         ],
       ),
@@ -820,92 +1035,1177 @@ class _StatCard extends StatelessWidget {
   }
 }
 
-class _ManagementData {
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final String description;
+Future<void> _showProductEditor(
+  BuildContext context, {
+  FlowerProduct? product,
+}) async {
+  final formKey = GlobalKey<FormState>();
 
-  const _ManagementData({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.description,
-  });
+  final name = TextEditingController(
+    text: product?.name ?? '',
+  );
+
+  final category = TextEditingController(
+    text: product?.category ?? 'Bouquets',
+  );
+
+  final price = TextEditingController(
+    text: product == null ? '' : '${product.price}',
+  );
+
+  final stock = TextEditingController(
+    text: product == null ? '10' : '${product.stock}',
+  );
+
+  final description = TextEditingController(
+    text: product?.description ?? '',
+  );
+
+  final imageUrl = TextEditingController(
+    text: product?.image ?? '',
+  );
+
+  Uint8List? imageBytes;
+  String imageName = '';
+  bool active = product?.isActive ?? true;
+  bool saving = false;
+  String? error;
+
+  final pageContext = context;
+
+  await showDialog<void>(
+    context: pageContext,
+    barrierDismissible: !saving,
+    builder: (dialogContext) {
+      return StatefulBuilder(
+        builder: (context, setDialogState) {
+          return AlertDialog(
+            backgroundColor: AppColors.background,
+            surfaceTintColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+            ),
+            title: Text(
+              product == null
+                  ? 'Tambah Produk'
+                  : 'Edit Produk',
+              style: const TextStyle(
+                color: AppColors.text,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            content: SizedBox(
+              width: 520,
+              child: SingleChildScrollView(
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      GestureDetector(
+                        onTap: () async {
+                          final file = await ImagePicker().pickImage(
+                            source: ImageSource.gallery,
+                            imageQuality: 82,
+                            maxWidth: 1800,
+                          );
+
+                          if (file == null) return;
+
+                          final bytes = await file.readAsBytes();
+
+                          setDialogState(() {
+                            imageBytes = bytes;
+                            imageName = file.name;
+                          });
+                        },
+                        child: Container(
+                          height: 145,
+                          width: double.infinity,
+                          decoration: BoxDecoration(
+                            color: AppColors.pinkLight,
+                            borderRadius: BorderRadius.circular(17),
+                            border: Border.all(
+                              color: AppColors.divider,
+                            ),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: imageBytes != null
+                              ? Image.memory(
+                                  imageBytes!,
+                                  fit: BoxFit.cover,
+                                )
+                              : imageUrl.text.isNotEmpty
+                                  ? Image.network(
+                                      imageUrl.text,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, _, _) {
+                                        return const _ImagePlaceholder();
+                                      },
+                                    )
+                                  : const _ImagePlaceholder(),
+                        ),
+                      ),
+                      const SizedBox(height: 7),
+                      const Center(
+                        child: Text(
+                          'Pilih gambar dari perangkat (opsional)',
+                          style: TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 10,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      _EditorField(
+                        controller: name,
+                        label: 'Nama bunga',
+                        hint: 'Contoh: Blush Rose Bouquet',
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) {
+                            return 'Nama produk wajib diisi';
+                          }
+                          return null;
+                        },
+                      ),
+                      _EditorField(
+                        controller: category,
+                        label: 'Kategori',
+                        hint: 'Bouquets / Fresh Flower / Indoor Plant',
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) {
+                            return 'Kategori wajib diisi';
+                          }
+                          return null;
+                        },
+                      ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _EditorField(
+                              controller: price,
+                              label: 'Harga (Rp)',
+                              hint: '250000',
+                              keyboardType: TextInputType.number,
+                              validator: (v) {
+                                if (int.tryParse(v ?? '') == null) {
+                                  return 'Harga tidak valid';
+                                }
+                                return null;
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _EditorField(
+                              controller: stock,
+                              label: 'Stok',
+                              hint: '10',
+                              keyboardType: TextInputType.number,
+                              validator: (v) {
+                                if (int.tryParse(v ?? '') == null) {
+                                  return 'Stok tidak valid';
+                                }
+                                return null;
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      _EditorField(
+                        controller: description,
+                        label: 'Deskripsi',
+                        hint: 'Ceritakan keistimewaan bunga ini...',
+                        maxLines: 3,
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) {
+                            return 'Deskripsi wajib diisi';
+                          }
+                          return null;
+                        },
+                      ),
+                      _EditorField(
+                        controller: imageUrl,
+                        label: 'URL gambar (alternatif)',
+                        hint: 'https://...',
+                      ),
+                      SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        activeThumbColor: AppColors.pinkDark,
+                        title: const Text(
+                          'Tampilkan ke pelanggan',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.text,
+                          ),
+                        ),
+                        value: active,
+                        onChanged: (v) {
+                          setDialogState(() => active = v);
+                        },
+                      ),
+                      if (error != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            error!,
+                            style: const TextStyle(
+                              color: AppColors.error,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving
+                    ? null
+                    : () => Navigator.pop(dialogContext),
+                child: const Text('Batal'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.pinkDark,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: saving
+                    ? null
+                    : () async {
+                        if (!formKey.currentState!.validate()) {
+                          return;
+                        }
+
+                        setDialogState(() {
+                          saving = true;
+                          error = null;
+                        });
+
+                        try {
+                          var image = imageUrl.text.trim();
+
+                          if (imageBytes != null) {
+                            image = await ProductService.instance
+                                .uploadProductImage(
+                              imageBytes!,
+                              imageName,
+                            );
+                          }
+
+                          final data = FlowerProduct(
+                            id: product?.id ?? 0,
+                            documentId: product?.documentId,
+                            name: name.text.trim(),
+                            category: category.text.trim(),
+                            image: image,
+                            price: int.parse(price.text.trim()),
+                            stock: int.parse(stock.text.trim()),
+                            rating: product?.rating ?? 5.0,
+                            description: description.text.trim(),
+                            isActive: active,
+                          );
+
+                          if (product == null) {
+                            await ProductService.instance.createProduct(data);
+                          } else {
+                            await ProductService.instance.updateProduct(data);
+                          }
+
+                          if (dialogContext.mounted) {
+                            Navigator.pop(dialogContext);
+                          }
+
+                          if (pageContext.mounted) {
+                            ScaffoldMessenger.of(pageContext).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  product == null
+                                      ? 'Produk berhasil ditambahkan.'
+                                      : 'Produk berhasil diperbarui.',
+                                ),
+                                backgroundColor: AppColors.green,
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          setDialogState(() {
+                            saving = false;
+                            error = 'Gagal menyimpan: $e';
+                          });
+                        }
+                      },
+                child: saving
+                    ? const SizedBox(
+                        width: 17,
+                        height: 17,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text('Simpan Produk'),
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
+
+  name.dispose();
+  category.dispose();
+  price.dispose();
+  stock.dispose();
+  description.dispose();
+  imageUrl.dispose();
 }
 
-class _ManagementCard extends StatelessWidget {
-  final _ManagementData data;
-  final VoidCallback onTap;
+Future<void> _deleteProduct(
+  BuildContext context,
+  FlowerProduct product,
+) async {
+  final yes = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Hapus produk?'),
+      content: Text(
+        '${product.name} akan dihapus dari katalog.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Hapus'),
+        ),
+      ],
+    ),
+  );
 
-  const _ManagementCard({
-    required this.data,
-    required this.onTap,
+  if (yes != true) return;
+
+  try {
+    await ProductService.instance.deleteProduct(product);
+
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Produk berhasil dihapus.'),
+        ),
+      );
+    }
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal menghapus: $e'),
+        ),
+      );
+    }
+  }
+}
+
+Future<void> _toggleProduct(
+  BuildContext context,
+  FlowerProduct product,
+) async {
+  try {
+    await ProductService.instance.updateProduct(
+      FlowerProduct(
+        id: product.id,
+        documentId: product.documentId,
+        name: product.name,
+        category: product.category,
+        image: product.image,
+        price: product.price,
+        rating: product.rating,
+        description: product.description,
+        stock: product.stock,
+        isActive: !product.isActive,
+      ),
+    );
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal memperbarui status: $e'),
+        ),
+      );
+    }
+  }
+}
+
+class _ImagePlaceholder extends StatelessWidget {
+  const _ImagePlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(
+          Icons.add_photo_alternate_outlined,
+          size: 34,
+          color: AppColors.pinkDark,
+        ),
+        SizedBox(height: 8),
+        Text(
+          'Pilih foto produk',
+          style: TextStyle(
+            color: AppColors.pinkDark,
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _EditorField extends StatelessWidget {
+  final TextEditingController controller;
+  final String label;
+  final String hint;
+  final int maxLines;
+  final TextInputType? keyboardType;
+  final String? Function(String?)? validator;
+
+  const _EditorField({
+    required this.controller,
+    required this.label,
+    required this.hint,
+    this.maxLines = 1,
+    this.keyboardType,
+    this.validator,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(21),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(21),
-        child: Container(
-          padding: const EdgeInsets.all(17),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(21),
-            border: Border.all(color: AppColors.divider),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              color: AppColors.text,
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+            ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
+          const SizedBox(height: 6),
+          TextFormField(
+            controller: controller,
+            maxLines: maxLines,
+            keyboardType: keyboardType,
+            validator: validator,
+            decoration: InputDecoration(
+              hintText: hint,
+              filled: true,
+              fillColor: Colors.white,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 13,
+                vertical: 12,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(
+                  color: AppColors.divider,
+                ),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(
+                  color: AppColors.divider,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+class _OrdersPage extends StatelessWidget {
+  const _OrdersPage();
+
+  @override
+  Widget build(BuildContext context) {
+    return _AdminPage(
+      eyebrow: 'Transaction center',
+      title: 'Manajemen Pesanan',
+      subtitle:
+          'Lihat transaksi pelanggan dan perbarui status pesanan.',
+      child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance
+            .collection('orders')
+            .orderBy('createdAt', descending: true)
+            .snapshots(),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return const _InfoPanel(
+              text: 'Pesanan belum dapat dimuat. Periksa koleksi orders dan Firestore Rules.',
+            );
+          }
+
+          if (!snapshot.hasData) {
+            return const _LoadingPanel();
+          }
+
+          if (snapshot.data!.docs.isEmpty) {
+            return const _InfoPanel(
+              text: 'Belum ada pesanan dari pelanggan.',
+            );
+          }
+
+          return _Panel(
+            child: Column(
+              children: [
+                for (final doc in snapshot.data!.docs)
+                  _OrderRow(
+                    data: doc.data(),
+                    id: doc.id,
+                    showDivider:
+                        doc.id != snapshot.data!.docs.last.id,
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _OrderRow extends StatelessWidget {
+  final Map<String, dynamic> data;
+  final String id;
+  final bool showDivider;
+
+  const _OrderRow({
+    required this.data,
+    required this.id,
+    this.showDivider = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final customer =
+        (data['customerName'] ??
+                data['name'] ??
+                data['userName'] ??
+                'Pelanggan')
+            .toString();
+
+    final status = (data['status'] ?? 'pending').toString();
+
+    final total =
+        (data['total'] ??
+                data['totalPrice'] ??
+                data['grandTotal'] ??
+                0)
+            as num;
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 13),
+          child: Row(
             children: [
-              Row(
-                children: [
-                  Container(
-                    width: 43,
-                    height: 43,
-                    decoration: BoxDecoration(
-                      color: AppColors.pinkLight,
-                      borderRadius: BorderRadius.circular(14),
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: AppColors.pinkLight,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.receipt_long_rounded,
+                  color: AppColors.pinkDark,
+                  size: 19,
+                ),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      customer,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: AppColors.text,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 11,
+                      ),
                     ),
-                    child: Icon(
-                      data.icon,
-                      color: AppColors.pinkDark,
-                      size: 22,
+                    const SizedBox(height: 4),
+                    Text(
+                      'ID ${id.length > 10 ? id.substring(0, 10) : id}',
+                      style: const TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 9,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    formatRupiah(total.toInt()),
+                    style: const TextStyle(
+                      color: AppColors.text,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 11,
                     ),
                   ),
-                  const Spacer(),
-                  const Icon(
-                    Icons.arrow_outward_rounded,
-                    color: AppColors.textLight,
-                    size: 18,
+                  const SizedBox(height: 5),
+                  _StatusPill(
+                    label: status,
+                    active: status.toLowerCase() == 'completed' ||
+                        status.toLowerCase() == 'selesai',
                   ),
                 ],
               ),
-              const SizedBox(height: 15),
-              Text(
-                data.title,
-                style: const TextStyle(
-                  color: AppColors.text,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 5),
-              Text(
-                data.subtitle,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+              const SizedBox(width: 8),
+              PopupMenuButton<String>(
+                tooltip: 'Ubah status',
+                onSelected: (value) async {
+                  try {
+                    await FirebaseFirestore.instance
+                        .collection('orders')
+                        .doc(id)
+                        .update({
+                      'status': value,
+                      'updatedAt': FieldValue.serverTimestamp(),
+                    });
+                  } catch (e) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('Status gagal diubah: $e'),
+                        ),
+                      );
+                    }
+                  }
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'pending',
+                    child: Text('Menunggu'),
+                  ),
+                  PopupMenuItem(
+                    value: 'processing',
+                    child: Text('Diproses'),
+                  ),
+                  PopupMenuItem(
+                    value: 'shipped',
+                    child: Text('Dikirim'),
+                  ),
+                  PopupMenuItem(
+                    value: 'completed',
+                    child: Text('Selesai'),
+                  ),
+                  PopupMenuItem(
+                    value: 'cancelled',
+                    child: Text('Dibatalkan'),
+                  ),
+                ],
+                child: const Icon(
+                  Icons.more_vert_rounded,
                   color: AppColors.muted,
-                  fontSize: 10,
-                  height: 1.5,
+                  size: 19,
                 ),
               ),
             ],
           ),
+        ),
+        if (showDivider)
+          const Divider(
+            height: 1,
+            color: AppColors.divider,
+          ),
+      ],
+    );
+  }
+}
+
+class _CustomersPage extends StatelessWidget {
+  const _CustomersPage();
+
+  @override
+  Widget build(BuildContext context) {
+    return _AdminPage(
+      eyebrow: 'Customer directory',
+      title: 'Data Pelanggan',
+      subtitle:
+          'Daftar akun pelanggan yang terdaftar di Flo Bucket.',
+      child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance
+            .collection('users')
+            .where('role', isEqualTo: 'customer')
+            .snapshots(),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return const _InfoPanel(
+              text: 'Data pelanggan tidak dapat dimuat. Periksa koleksi users dan Firestore Rules.',
+            );
+          }
+
+          if (!snapshot.hasData) {
+            return const _LoadingPanel();
+          }
+
+          if (snapshot.data!.docs.isEmpty) {
+            return const _InfoPanel(
+              text: 'Belum ada akun pelanggan.',
+            );
+          }
+
+          return _Panel(
+            child: Column(
+              children: [
+                for (final doc in snapshot.data!.docs) ...[
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      vertical: 4,
+                    ),
+                    leading: CircleAvatar(
+                      backgroundColor: AppColors.pinkLight,
+                      child: Text(
+                        ((doc.data()['name'] ?? 'P')
+                                    .toString()
+                                    .isNotEmpty
+                                ? (doc.data()['name'] ?? 'P')
+                                    .toString()[0]
+                                : 'P')
+                            .toUpperCase(),
+                        style: const TextStyle(
+                          color: AppColors.pinkDark,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                    title: Text(
+                      (doc.data()['name'] ?? 'Pelanggan').toString(),
+                      style: const TextStyle(
+                        color: AppColors.text,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12,
+                      ),
+                    ),
+                    subtitle: Text(
+                      (doc.data()['email'] ?? '-').toString(),
+                      style: const TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 10,
+                      ),
+                    ),
+                  ),
+                  if (doc.id != snapshot.data!.docs.last.id)
+                    const Divider(
+                      height: 1,
+                      color: AppColors.divider,
+                    ),
+                ],
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _CategoriesPage extends StatelessWidget {
+  const _CategoriesPage();
+
+  @override
+  Widget build(BuildContext context) {
+    return _AdminPage(
+      eyebrow: 'Catalog structure',
+      title: 'Kategori Produk',
+      subtitle:
+          'Kelola pengelompokan bunga untuk memudahkan pelanggan menemukan produk.',
+      action: FilledButton.icon(
+        onPressed: () => _addCategory(context),
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColors.pinkDark,
+          foregroundColor: Colors.white,
+        ),
+        icon: const Icon(Icons.add, size: 18),
+        label: const Text('Tambah'),
+      ),
+      child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance
+            .collection('categories')
+            .orderBy('name')
+            .snapshots(),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return const _InfoPanel(
+              text: 'Kategori belum dapat dimuat.',
+            );
+          }
+
+          if (!snapshot.hasData) {
+            return const _LoadingPanel();
+          }
+
+          if (snapshot.data!.docs.isEmpty) {
+            return const _InfoPanel(
+              text: 'Belum ada kategori tersimpan. Tambahkan kategori baru untuk digunakan pada produk.',
+            );
+          }
+
+          return _Panel(
+            child: Column(
+              children: [
+                for (final doc in snapshot.data!.docs)
+                  ListTile(
+                    leading: const Icon(
+                      Icons.category_outlined,
+                      color: AppColors.pinkDark,
+                    ),
+                    title: Text(
+                      (doc.data()['name'] ?? '').toString(),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.text,
+                        fontSize: 12,
+                      ),
+                    ),
+                    trailing: IconButton(
+                      icon: const Icon(
+                        Icons.delete_outline_rounded,
+                        color: AppColors.error,
+                      ),
+                      onPressed: () async {
+                        await doc.reference.delete();
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+Future<void> _addCategory(BuildContext context) async {
+  final controller = TextEditingController();
+
+  final name = await showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Kategori baru'),
+      content: TextField(
+        controller: controller,
+        autofocus: true,
+        decoration: const InputDecoration(
+          hintText: 'Contoh: Bouquets',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          onPressed: () {
+            Navigator.pop(context, controller.text.trim());
+          },
+          child: const Text('Simpan'),
+        ),
+      ],
+    ),
+  );
+
+  controller.dispose();
+
+  if (name == null || name.isEmpty) return;
+
+  final id = name
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+
+  await FirebaseFirestore.instance
+      .collection('categories')
+      .doc(id)
+      .set({
+    'name': name,
+    'createdAt': FieldValue.serverTimestamp(),
+  });
+}
+
+class _ReportsPage extends StatelessWidget {
+  const _ReportsPage();
+
+  @override
+  Widget build(BuildContext context) {
+    return _AdminPage(
+      eyebrow: 'Business insights',
+      title: 'Laporan Toko',
+      subtitle:
+          'Ringkasan transaksi yang tersimpan di database.',
+      child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance
+            .collection('orders')
+            .snapshots(),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return const _InfoPanel(
+              text: 'Laporan tidak dapat dimuat.',
+            );
+          }
+
+          if (!snapshot.hasData) {
+            return const _LoadingPanel();
+          }
+
+          var revenue = 0;
+var completed = 0;
+
+for (final doc in snapshot.data!.docs) {
+  final data = doc.data();
+
+  final status =
+      (data['status'] ?? '').toString().toLowerCase();
+
+  if (status == 'completed' || status == 'selesai') {
+    completed++;
+
+    final amount = data['total'] ??
+        data['totalPrice'] ??
+        data['grandTotal'] ??
+        0;
+
+    revenue += (amount as num).toInt();
+  }
+}
+
+          return Column(
+            children: [
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final count =
+                      constraints.maxWidth > 650 ? 2 : 1;
+
+                  return GridView.count(
+                    shrinkWrap: true,
+                    physics:
+                        const NeverScrollableScrollPhysics(),
+                    crossAxisCount: count,
+                    crossAxisSpacing: 14,
+                    mainAxisSpacing: 14,
+                    childAspectRatio:
+                        count == 1 ? 3.5 : 2.5,
+                    children: [
+                      _ReportMetric(
+                        label: 'Pendapatan pesanan selesai',
+                        value: formatRupiah(revenue),
+                        icon: Icons.payments_outlined,
+                      ),
+                      _ReportMetric(
+                        label: 'Pesanan selesai',
+                        value: '$completed',
+                        icon: Icons.task_alt_rounded,
+                      ),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 14),
+              const _InfoPanel(
+                text: 'Laporan ini menghitung pesanan dengan status completed/selesai. Pastikan proses checkout menyimpan total transaksi pada field total, totalPrice, atau grandTotal.',
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ReportMetric extends StatelessWidget {
+  final String label;
+  final String value;
+  final IconData icon;
+
+  const _ReportMetric({
+    required this.label,
+    required this.value,
+    required this.icon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return _Panel(
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: AppColors.pinkLight,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(
+              icon,
+              color: AppColors.pinkDark,
+            ),
+          ),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    color: AppColors.muted,
+                    fontSize: 10,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  value,
+                  style: const TextStyle(
+                    color: AppColors.text,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 17,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatusPill extends StatelessWidget {
+  final String label;
+  final bool active;
+
+  const _StatusPill({
+    required this.label,
+    required this.active,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: 9,
+        vertical: 5,
+      ),
+      decoration: BoxDecoration(
+        color: active
+            ? const Color(0xFFE8F3EC)
+            : const Color(0xFFFFF1E8),
+        borderRadius: BorderRadius.circular(30),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: active
+              ? AppColors.green
+              : const Color(0xFFAD7846),
+          fontSize: 8,
+          fontWeight: FontWeight.w900,
+        ),
+      ),
+    );
+  }
+}
+
+class _Panel extends StatelessWidget {
+  final Widget child;
+
+  const _Panel({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(
+        horizontal: 15,
+        vertical: 5,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(19),
+        border: Border.all(color: AppColors.divider),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _InfoPanel extends StatelessWidget {
+  final String text;
+
+  const _InfoPanel({required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.divider),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.info_outline_rounded,
+            color: AppColors.roseGold,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(
+                color: AppColors.muted,
+                fontSize: 11,
+                height: 1.6,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LoadingPanel extends StatelessWidget {
+  const _LoadingPanel();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.all(35),
+      child: Center(
+        child: CircularProgressIndicator(
+          color: AppColors.pinkDark,
+          strokeWidth: 2,
         ),
       ),
     );

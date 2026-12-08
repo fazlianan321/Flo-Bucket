@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "658324839314",
+    "project_id": "flo-bucket",
+    "storage_bucket": "flo-bucket.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:658324839314:android:64d8f13cd6bb88433bbf4b",
+        "android_client_info": {
+          "package_name": "com.example.flutter_application_1"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD0In75h3AAS2ZhQRcl3RtwzI0Wj6rR5C8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/flower_data.dart';
 import '../models/flower_product.dart';
 import '../services/cart_service.dart';
+import '../services/product_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/product_card.dart';
 import 'custom_bouquet_screen.dart';
@@ -691,18 +692,20 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final filteredProducts = flowerProducts.where((product) {
-      final matchesCategory =
-          category == 'All' || product.category == category;
+    return StreamBuilder<List<FlowerProduct>>(
+      stream: ProductService.instance.watchActiveProducts(),
+      builder: (context, productSnapshot) {
+        final products = productSnapshot.data ?? flowerProducts;
+        final filteredProducts = products.where((product) {
+          final matchesCategory =
+              category == 'All' || product.category == category;
+          final matchesSearch = product.name
+              .toLowerCase()
+              .contains(searchController.text.trim().toLowerCase());
+          return matchesCategory && matchesSearch;
+        }).toList();
 
-      final matchesSearch = product.name
-          .toLowerCase()
-          .contains(searchController.text.trim().toLowerCase());
-
-      return matchesCategory && matchesSearch;
-    }).toList();
-
-    return CustomScrollView(
+        return CustomScrollView(
       physics: const BouncingScrollPhysics(),
       slivers: [
         SliverToBoxAdapter(
@@ -853,6 +856,8 @@ class _HomeScreenState extends State<HomeScreen> {
           child: SizedBox(height: 24),
         ),
       ],
+        );
+      },
     );
   }
 }

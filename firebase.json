@@ -1,0 +1,1 @@
+{"flutter":{"platforms":{"android":{"default":{"projectId":"flo-bucket","appId":"1:658324839314:android:64d8f13cd6bb88433bbf4b","fileOutput":"android/app/google-services.json"}},"dart":{"lib/firebase_options.dart":{"projectId":"flo-bucket","configurations":{"android":"1:658324839314:android:64d8f13cd6bb88433bbf4b","web":"1:658324839314:web:f82e6e48b3a2efa83bbf4b"}}}}}}

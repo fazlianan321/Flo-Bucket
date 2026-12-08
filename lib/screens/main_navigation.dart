@@ -1,7 +1,9 @@
 
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 import '../theme/app_theme.dart';
+
 import 'home_screen.dart';
 import 'explore_screen.dart';
 import 'cart_screen.dart';
@@ -31,6 +33,15 @@ class _MainNavigationState extends State<MainNavigation> {
 
   String customerName = '';
   String customerEmail = '';
+
+  final List<Widget> _pages = const [
+    HomeScreen(),
+    ExploreScreen(),
+    CartScreen(),
+    OrdersScreen(),
+    ProfileScreen(),
+  ];
+
   @override
   void initState() {
     super.initState();
@@ -43,11 +54,14 @@ class _MainNavigationState extends State<MainNavigation> {
       });
     }
   }
+
   bool _requiresLogin(int index) {
     return index == 2 || index == 3 || index == 4;
   }
 
   void _onDestinationSelected(int index) {
+    if (isOpeningLogin) return;
+
     if (_requiresLogin(index) && !isLoggedIn) {
       _openLogin(targetIndex: index);
       return;
@@ -58,138 +72,152 @@ class _MainNavigationState extends State<MainNavigation> {
     });
   }
 
-  Future<void> _openLogin({required int targetIndex}) async {
-    if (isOpeningLogin) return;
+  Future<void> _openLogin({
+    required int targetIndex,
+  }) async {
+    if (isOpeningLogin || isLoggedIn) return;
 
     setState(() {
       isOpeningLogin = true;
     });
 
-    final result = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => LoginScreen(
-          onCustomerLogin: (session) {
-            setState(() {
-              customerName = session.name;
-              customerEmail = session.email;
-            });
-          },
-          onLogin: (admin) {
-            Navigator.pop(context, admin);
-          },
-        ),
-      ),
-    );
-
-    if (!mounted) return;
-
-    setState(() {
-      isOpeningLogin = false;
-    });
-
-    if (result == null) return;
-
-    setState(() {
-      isLoggedIn = true;
-      isAdmin = result;
-    });
-
-    if (result) {
-      Navigator.pushReplacement(
-        context,
+    try {
+      await Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (_) => AdminDashboardScreen(
-            onLogout: () {
-              setState(() {
-                isLoggedIn = false;
-                isAdmin = false;
-                customerName = '';
-                customerEmail = '';
-                selectedIndex = 0;
-              });
+          builder: (_) => LoginScreen(
+            onCustomerLogin: (session) {
+              if (!mounted) return;
 
-              Navigator.pop(context);
+              setState(() {
+                customerName = session.name;
+                customerEmail = session.email;
+              });
+            },
+            onLogin: (admin) {
+              if (!mounted) return;
+
+              // Tutup halaman login setelah autentikasi berhasil.
+              Navigator.of(context).pop();
+
+              if (admin) {
+                _openAdminDashboard();
+              } else {
+                setState(() {
+                  isLoggedIn = true;
+                  isAdmin = false;
+                  selectedIndex = targetIndex;
+                });
+              }
             },
           ),
         ),
       );
-    } else {
-      setState(() {
-        selectedIndex = targetIndex;
-      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          isOpeningLogin = false;
+        });
+      }
     }
   }
 
-  void _logoutCustomer() {
+  void _openAdminDashboard() {
+    if (!mounted) return;
+
     setState(() {
-      isLoggedIn = false;
-      isAdmin = false;
-      customerName = '';
-      customerEmail = '';
-      selectedIndex = 0;
+      isLoggedIn = true;
+      isAdmin = true;
     });
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Kamu berhasil keluar dari akun.'),
-        behavior: SnackBarBehavior.floating,
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => AdminDashboardScreen(
+          onLogout: _logoutAdmin,
+        ),
       ),
     );
   }
 
+  // LOGOUT ADMIN
+  Future<void> _logoutAdmin() async {
+    // Akhiri sesi Firebase terlebih dahulu.
+    await FirebaseAuth.instance.signOut();
+
+    if (!mounted) return;
+
+    // Kembali dari dashboard admin.
+    Navigator.of(context).pop();
+
+    setState(() {
+      isLoggedIn = false;
+      isAdmin = false;
+      selectedIndex = 0;
+      customerName = '';
+      customerEmail = '';
+    });
+
+    // Langsung tampilkan halaman login kembali.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _openLogin(targetIndex: 0);
+      }
+    });
+  }
+
+  void _logoutCustomer() {
+    if (!mounted) return;
+
+    setState(() {
+      isLoggedIn = false;
+      isAdmin = false;
+      selectedIndex = 0;
+      customerName = '';
+      customerEmail = '';
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final pages = <Widget>[
-      const HomeScreen(),
-      const ExploreScreen(),
-      const CartScreen(),
-      const OrdersScreen(),
-      ProfileScreen(
-        isLoggedIn: isLoggedIn && !isAdmin,
-        customerName: customerName,
-        customerEmail: customerEmail,
-        onLogout: _logoutCustomer,
-        onLoginTap: () => _openLogin(targetIndex: 4),
-      ),
-    ];
-
     return Scaffold(
+      backgroundColor: AppColors.background,
       body: SafeArea(
         child: IndexedStack(
           index: selectedIndex,
-          children: pages,
+          children: _pages,
         ),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: selectedIndex,
-        backgroundColor: Colors.white,
-        indicatorColor: AppColors.pinkLight,
         onDestinationSelected: _onDestinationSelected,
+        backgroundColor: AppColors.surface,
+        indicatorColor: AppColors.pinkLight,
+        elevation: 0,
+        height: 68,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
+            selectedIcon: Icon(Icons.home_rounded),
             label: 'Home',
           ),
           NavigationDestination(
             icon: Icon(Icons.explore_outlined),
-            selectedIcon: Icon(Icons.explore),
+            selectedIcon: Icon(Icons.explore_rounded),
             label: 'Explore',
           ),
           NavigationDestination(
             icon: Icon(Icons.shopping_bag_outlined),
-            selectedIcon: Icon(Icons.shopping_bag),
+            selectedIcon: Icon(Icons.shopping_bag_rounded),
             label: 'Cart',
           ),
           NavigationDestination(
             icon: Icon(Icons.receipt_long_outlined),
-            selectedIcon: Icon(Icons.receipt_long),
+            selectedIcon: Icon(Icons.receipt_long_rounded),
             label: 'Orders',
           ),
           NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person),
+            icon: Icon(Icons.person_outline_rounded),
+            selectedIcon: Icon(Icons.person_rounded),
             label: 'Profile',
           ),
         ],

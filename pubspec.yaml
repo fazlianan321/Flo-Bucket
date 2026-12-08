@@ -1,4 +1,3 @@
-
 name: flutter_application_1
 description: "A new Flutter project."
 publish_to: 'none'
@@ -20,6 +19,13 @@ dependencies:
   three_js_animations: ^0.3.0
   three_js_controls: ^0.3.0
   three_js_math: ^0.3.0
+  firebase_core: ^5.2.0
+  firebase_auth: ^7.1.0
+  cloud_firestore: ^7.2.0
+  firebase_storage: ^14.1.0
+  google_fonts: ^9.0.0
+  image_picker: ^1.2.4
+  http: ^1.6.0
 
 dev_dependencies:
   flutter_test:

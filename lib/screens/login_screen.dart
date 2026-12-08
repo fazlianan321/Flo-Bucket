@@ -1,8 +1,10 @@
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+
 import '../theme/app_theme.dart';
 
-/// Data pelanggan yang diteruskan setelah login berhasil.
 class CustomerSession {
   final String name;
   final String email;
@@ -11,14 +13,6 @@ class CustomerSession {
     required this.name,
     required this.email,
   });
-}
-
-/// Penyimpanan akun demo selama aplikasi berjalan.
-/// Untuk penyimpanan permanen, gunakan Firebase atau backend.
-class DemoAccountStore {
-  DemoAccountStore._();
-
-  static final Map<String, Map<String, String>> accounts = {};
 }
 
 class LoginScreen extends StatefulWidget {
@@ -37,288 +31,513 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen>
     with SingleTickerProviderStateMixin {
-  final formKey = GlobalKey<FormState>();
+  final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final _confirmPasswordController = TextEditingController();
 
-  final nameController = TextEditingController();
-  final emailController = TextEditingController();
-  final passwordController = TextEditingController();
-  final confirmPasswordController = TextEditingController();
+  late final AnimationController _animationController;
+  late final Animation<double> _fade;
+  late final Animation<Offset> _slide;
 
-  late final AnimationController animationController;
-  late final Animation<double> fadeAnimation;
-  late final Animation<Offset> slideAnimation;
+  static const String _adminEmail = 'fazlianan321@gmail.com';
 
-  bool isAdmin = false;
-  bool isRegisterMode = false;
-  bool obscurePassword = true;
-  bool obscureConfirmPassword = true;
-  bool isLoading = false;
+  bool _isRegister = false;
+  bool _hidePassword = true;
+  bool _hideConfirmPassword = true;
+  bool _loading = false;
 
-  String? errorMessage;
-  String? successMessage;
+  String? _error;
+  String? _success;
+
+  FirebaseAuth get _auth => FirebaseAuth.instance;
+  FirebaseFirestore get _db => FirebaseFirestore.instance;
 
   @override
   void initState() {
     super.initState();
 
-    animationController = AnimationController(
+    _animationController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 650),
     );
 
-    fadeAnimation = CurvedAnimation(
-      parent: animationController,
+    _fade = CurvedAnimation(
+      parent: _animationController,
       curve: Curves.easeOut,
     );
 
-    slideAnimation = Tween<Offset>(
-      begin: const Offset(0, 0.05),
+    _slide = Tween<Offset>(
+      begin: const Offset(0, .045),
       end: Offset.zero,
     ).animate(
       CurvedAnimation(
-        parent: animationController,
+        parent: _animationController,
         curve: Curves.easeOutCubic,
       ),
     );
 
-    animationController.forward();
+    _animationController.forward();
   }
 
   @override
   void dispose() {
-    nameController.dispose();
-    emailController.dispose();
-    passwordController.dispose();
-    confirmPasswordController.dispose();
-    animationController.dispose();
+    _nameController.dispose();
+    _emailController.dispose();
+    _passwordController.dispose();
+    _confirmPasswordController.dispose();
+    _animationController.dispose();
     super.dispose();
   }
 
-  String normalizeEmail(String email) {
-    return email.trim().toLowerCase();
+  String get _email => _emailController.text.trim().toLowerCase();
+
+  bool _validEmail(String value) {
+    return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+        .hasMatch(value.trim());
   }
 
-  bool isValidEmail(String email) {
-    return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email);
-  }
-
-  void changeRole(bool admin) {
+  void _setMode({required bool register}) {
     setState(() {
-      isAdmin = admin;
-      isRegisterMode = false;
-      errorMessage = null;
-      successMessage = null;
+      _isRegister = register;
+      _error = null;
+      _success = null;
+      _passwordController.clear();
+      _confirmPasswordController.clear();
     });
+
+    _formKey.currentState?.reset();
   }
 
-  void changeMode(bool register) {
-    setState(() {
-      isRegisterMode = register;
-      isAdmin = false;
-      errorMessage = null;
-      successMessage = null;
-      passwordController.clear();
-      confirmPasswordController.clear();
-    });
-  }
-
-  Future<void> login() async {
-    if (isLoading) return;
+  Future<void> _login() async {
+    if (_loading || !(_formKey.currentState?.validate() ?? false)) {
+      return;
+    }
 
     FocusScope.of(context).unfocus();
 
-    if (!(formKey.currentState?.validate() ?? false)) {
-      return;
-    }
+    setState(() {
+      _loading = true;
+      _error = null;
+      _success = null;
+    });
 
-    final email = normalizeEmail(emailController.text);
-    final password = passwordController.text;
+    try {
+      final credential = await _auth.signInWithEmailAndPassword(
+        email: _email,
+        password: _passwordController.text,
+      );
 
-    // Login demo admin.
-    if (isAdmin) {
-      if (email == 'admin@flobucket.com' &&
-          password == 'Admin123!') {
+      final user = credential.user;
+
+      if (user == null) {
+        throw FirebaseAuthException(code: 'user-not-found');
+      }
+
+      // Memuat ulang status verifikasi email dari Firebase.
+      await user.reload();
+
+      final refreshedUser = _auth.currentUser;
+
+      if (refreshedUser == null) {
+        throw FirebaseAuthException(code: 'user-not-found');
+      }
+
+      // Akun yang belum diverifikasi tidak boleh masuk.
+      if (!refreshedUser.emailVerified) {
+        await refreshedUser.sendEmailVerification();
+        await _auth.signOut();
+
+        throw FirebaseAuthException(
+          code: 'email-not-verified',
+        );
+      }
+      await refreshedUser.getIdToken(true);
+
+      final signedInEmail =
+          (refreshedUser.email ?? _email).trim().toLowerCase();
+
+      // Mengambil role akun dari Cloud Firestore.
+      final profile = await _db
+          .collection('users')
+          .doc(refreshedUser.uid)
+          .get();
+
+      final data = profile.data() ?? <String, dynamic>{};
+      final role = (data['role'] ?? '').toString().toLowerCase();
+
+      // Login administrator.
+      if (role == 'admin') {
+        if (signedInEmail != _adminEmail) {
+          await _auth.signOut();
+
+          throw FirebaseAuthException(
+            code: 'admin-access-denied',
+          );
+        }
+
         widget.onLogin(true);
-      } else {
-        setState(() {
-          errorMessage = 'Email atau password admin tidak sesuai.';
-          successMessage = null;
-        });
+        return;
       }
-      return;
-    }
 
-    setState(() {
-      isLoading = true;
-      errorMessage = null;
-      successMessage = null;
-    });
+      // Email administrator tidak boleh digunakan sebagai pelanggan.
+      if (signedInEmail == _adminEmail) {
+        await _auth.signOut();
 
-    await Future<void>.delayed(
-      const Duration(milliseconds: 350),
-    );
-
-    if (!mounted) return;
-
-    final account = DemoAccountStore.accounts[email];
-
-    final isValidAccount =
-        account != null && account['password'] == password;
-
-    setState(() {
-      isLoading = false;
-
-      if (!isValidAccount) {
-        errorMessage =
-            'Akun tidak ditemukan atau password tidak sesuai. '
-            'Silakan daftar terlebih dahulu.';
+        throw FirebaseAuthException(
+          code: 'admin-role-not-configured',
+        );
       }
-    });
 
-    if (isValidAccount && account != null) {
+      // Akun pelanggan harus memiliki role customer.
+      if (role != 'customer') {
+        await _auth.signOut();
+
+        throw FirebaseAuthException(
+          code: 'invalid-user-role',
+        );
+      }
+
+      final name = (data['name'] ??
+              refreshedUser.displayName ??
+              refreshedUser.email?.split('@').first ??
+              'Flower Lover')
+          .toString();
+
       widget.onCustomerLogin?.call(
         CustomerSession(
-          name: account['name'] ?? 'Flower Lover',
-          email: account['email'] ?? email,
+          name: name,
+          email: refreshedUser.email ?? _email,
         ),
       );
 
       widget.onLogin(false);
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _error = _authMessage(e);
+      });
+    } catch (_) {
+      try {
+        await _auth.signOut();
+      } catch (_) {
+        // Tidak perlu melakukan apa pun jika sign out gagal.
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        _error =
+            'Terjadi kendala saat masuk. Periksa koneksi dan coba lagi.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
     }
   }
 
-  Future<void> register() async {
-    if (isLoading) return;
-
-    FocusScope.of(context).unfocus();
-
-    if (!(formKey.currentState?.validate() ?? false)) {
+  Future<void> _register() async {
+    if (_loading || !(_formKey.currentState?.validate() ?? false)) {
       return;
     }
 
-    final name = nameController.text.trim();
-    final email = normalizeEmail(emailController.text);
-    final password = passwordController.text;
+    FocusScope.of(context).unfocus();
 
-    if (DemoAccountStore.accounts.containsKey(email)) {
+    // Email khusus administrator tidak boleh didaftarkan secara publik.
+    if (_email == _adminEmail) {
       setState(() {
-        errorMessage = 'Email sudah terdaftar. Silakan login.';
-        successMessage = null;
+        _error = 'Email ini merupakan akun administrator khusus.';
+        _success = null;
       });
       return;
     }
 
     setState(() {
-      isLoading = true;
-      errorMessage = null;
-      successMessage = null;
+      _loading = true;
+      _error = null;
+      _success = null;
     });
 
-    await Future<void>.delayed(
-      const Duration(milliseconds: 350),
-    );
+    User? createdUser;
 
-    if (!mounted) return;
+    try {
+      final credential = await _auth.createUserWithEmailAndPassword(
+        email: _email,
+        password: _passwordController.text,
+      );
 
-    DemoAccountStore.accounts[email] = {
-      'name': name,
-      'email': email,
-      'password': password,
-    };
+      createdUser = credential.user;
 
-    setState(() {
-      isLoading = false;
-      isRegisterMode = false;
-      isAdmin = false;
+      if (createdUser == null) {
+        throw FirebaseAuthException(
+          code: 'operation-not-allowed',
+        );
+      }
 
-      passwordController.clear();
-      confirmPasswordController.clear();
+      final name = _nameController.text.trim();
 
-      successMessage =
-          'Registrasi demo berhasil! Silakan login dengan akunmu.';
-    });
+      await createdUser.updateDisplayName(name);
+
+      // Membuat profil pelanggan di Firestore.
+      await _db.collection('users').doc(createdUser.uid).set({
+        'uid': createdUser.uid,
+        'name': name,
+        'email': _email,
+        'role': 'customer',
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+      // Mengirim email verifikasi.
+      await createdUser.sendEmailVerification();
+
+      // Keluar setelah pendaftaran agar pengguna harus verifikasi dahulu.
+      await _auth.signOut();
+
+      if (!mounted) return;
+
+      setState(() {
+        _isRegister = false;
+        _passwordController.clear();
+        _confirmPasswordController.clear();
+
+        _success =
+            'Akun berhasil dibuat. Tautan verifikasi telah dikirim '
+            'ke email kamu. Silakan verifikasi terlebih dahulu '
+            'sebelum masuk.';
+      });
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _error = _authMessage(e);
+      });
+    } catch (_) {
+      try {
+        await _auth.signOut();
+      } catch (_) {
+        // Tidak perlu melakukan apa pun jika sign out gagal.
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        _error = createdUser == null
+            ? 'Registrasi belum berhasil. Silakan coba kembali.'
+            : 'Akun sudah dibuat, tetapi proses verifikasi belum '
+                'berhasil dikirim. Coba masuk kembali untuk '
+                'mengirim ulang email verifikasi.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
   }
 
-  void showSocialLoginInfo(String provider) {
+  Future<void> _resetPassword() async {
+    if (_loading) return;
+
+    final email = _email;
+
+    if (!_validEmail(email)) {
+      setState(() {
+        _error = 'Masukkan email yang valid terlebih dahulu untuk '
+            'menerima tautan reset password.';
+        _success = null;
+      });
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+      _error = null;
+      _success = null;
+    });
+
+    try {
+      await _auth.sendPasswordResetEmail(email: email);
+
+      if (!mounted) return;
+
+      setState(() {
+        _success =
+            'Jika email terdaftar, tautan reset password akan dikirim.';
+      });
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _error = _authMessage(e);
+      });
+    } catch (_) {
+      if (!mounted) return;
+
+      setState(() {
+        _error = 'Gagal mengirim email reset. Coba lagi nanti.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  String _authMessage(FirebaseAuthException e) {
+    switch (e.code) {
+      case 'invalid-email':
+        return 'Format email tidak valid.';
+
+      case 'user-not-found':
+      case 'invalid-credential':
+      case 'wrong-password':
+        return 'Email atau password tidak sesuai.';
+
+      case 'email-already-in-use':
+        return 'Email sudah terdaftar. Silakan masuk.';
+
+      case 'weak-password':
+        return 'Password terlalu lemah. Gunakan minimal 6 karakter.';
+
+      case 'too-many-requests':
+        return 'Terlalu banyak percobaan. Coba beberapa saat lagi.';
+
+      case 'network-request-failed':
+        return 'Koneksi internet bermasalah. Periksa jaringanmu.';
+
+      case 'email-not-verified':
+        return 'Email kamu belum diverifikasi. Kami telah mengirim '
+            'ulang tautan verifikasi. Periksa Gmail, termasuk folder Spam.';
+
+      case 'admin-access-denied':
+        return 'Akun ini tidak memiliki izin administrator.';
+
+      case 'admin-role-not-configured':
+        return 'Akun administrator belum diaktifkan dengan benar. '
+            'Periksa konfigurasi akun Admin di Firebase.';
+
+      case 'invalid-user-role':
+        return 'Role akun tidak valid. Hubungi administrator.';
+
+      case 'operation-not-allowed':
+        return 'Metode Email/Password belum diaktifkan di Firebase.';
+
+      default:
+        return e.message ?? 'Autentikasi gagal. Silakan coba kembali.';
+    }
+  }
+
+  
+void _goBack() {
+  FocusScope.of(context).unfocus();
+
+  // Jika sedang di halaman Register,
+  // kembali ke mode Login, bukan keluar dari LoginScreen.
+  if (_isRegister) {
+    _setMode(register: false);
+    return;
+  }
+
+  // Jika sedang di Login, jalankan navigasi kembali.
+  if (Navigator.of(context).canPop()) {
+    Navigator.of(context).pop();
+  } else {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Login $provider akan aktif setelah autentikasi '
-          'backend dikonfigurasi.',
-        ),
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: AppColors.pinkDark,
+      const SnackBar(
+        content: Text('Tidak ada halaman sebelumnya.'),
       ),
     );
   }
+}
+
 
   @override
   Widget build(BuildContext context) {
-    final isWide = MediaQuery.sizeOf(context).width >= 760;
+    final width = MediaQuery.sizeOf(context).width;
+    final wide = width >= 900;
 
     return Scaffold(
       backgroundColor: AppColors.background,
       body: Stack(
         children: [
           const Positioned(
-            top: -100,
-            right: -90,
-            child: _DecorativeCircle(
-              size: 260,
-              color: Color(0x33D96C91),
+            top: -115,
+            right: -100,
+            child: _SoftCircle(
+              size: 280,
+              color: Color(0x25D96C91),
             ),
           ),
           const Positioned(
-            bottom: -100,
-            left: -100,
-            child: _DecorativeCircle(
-              size: 290,
-              color: Color(0x22B88772),
+            bottom: -130,
+            left: -110,
+            child: _SoftCircle(
+              size: 310,
+              color: Color(0x20B88772),
             ),
           ),
           SafeArea(
-            child: Align(
-              alignment: Alignment.topLeft,
-              child: Padding(
-                padding: const EdgeInsets.only(
-                  left: 18,
-                  top: 10,
-                ),
-                child: IconButton(
-                  tooltip: 'Kembali',
-                  onPressed: () => Navigator.maybePop(context),
-                  style: IconButton.styleFrom(
-                    backgroundColor:
-                        Colors.white.withValues(alpha: 0.85),
-                    foregroundColor: AppColors.text,
-                  ),
-                  icon: const Icon(Icons.arrow_back_rounded),
-                ),
-              ),
-            ),
-          ),
-          SafeArea(
-            child: Center(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.symmetric(
-                  horizontal: isWide ? 32 : 20,
-                  vertical: 35,
-                ),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: 980,
-                  ),
-                  child: FadeTransition(
-                    opacity: fadeAnimation,
-                    child: SlideTransition(
-                      position: slideAnimation,
-                      child: isWide
-                          ? buildWideLayout()
-                          : buildCompactLayout(),
+            child: Column(
+              children: [
+                // Tombol kembali berada di luar area scroll.
+                SizedBox(
+                  height: 62,
+                  width: double.infinity,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 18),
+                      child: Material(
+                        color: Colors.white.withValues(alpha: .92),
+                        shape: const CircleBorder(),
+                        elevation: 1,
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: _goBack,
+                          child: const SizedBox(
+                            width: 44,
+                            height: 44,
+                            child: Icon(
+                              Icons.arrow_back_rounded,
+                              color: AppColors.text,
+                              size: 21,
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(
+                      width < 420 ? 18 : 28,
+                      8,
+                      width < 420 ? 18 : 28,
+                      30,
+                    ),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxWidth: 1060,
+                        ),
+                        child: FadeTransition(
+                          opacity: _fade,
+                          child: SlideTransition(
+                            position: _slide,
+                            child: wide
+                                ? _wideLayout()
+                                : _compactLayout(),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -326,43 +545,46 @@ class _LoginScreenState extends State<LoginScreen>
     );
   }
 
-  Widget buildCompactLayout() {
+  Widget _compactLayout() {
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460),
-        child: buildLoginCard(),
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: _formCard(),
       ),
     );
   }
 
-  Widget buildWideLayout() {
+  Widget _wideLayout() {
     return Container(
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(30),
         border: Border.all(color: AppColors.divider),
         boxShadow: [
           BoxShadow(
-            color: AppColors.text.withValues(alpha: 0.07),
-            blurRadius: 45,
+            color: AppColors.text.withValues(alpha: .07),
+            blurRadius: 48,
             offset: const Offset(0, 20),
           ),
         ],
       ),
-      clipBehavior: Clip.antiAlias,
       child: IntrinsicHeight(
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
               flex: 5,
-              child: buildWelcomePanel(),
+              child: _brandPanel(),
             ),
             Expanded(
               flex: 5,
               child: Padding(
-                padding: const EdgeInsets.all(34),
-                child: buildLoginForm(),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 42,
+                  vertical: 42,
+                ),
+                child: _formContent(),
               ),
             ),
           ],
@@ -371,17 +593,18 @@ class _LoginScreenState extends State<LoginScreen>
     );
   }
 
-  Widget buildWelcomePanel() {
+  Widget _brandPanel() {
     return Container(
-      padding: const EdgeInsets.fromLTRB(34, 42, 34, 38),
+      constraints: const BoxConstraints(minHeight: 610),
+      padding: const EdgeInsets.all(42),
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            Color(0xFFF5DCE5),
-            Color(0xFFFFF7F0),
-            Color(0xFFF3E1D8),
+            Color(0xFFF4DDE5),
+            Color(0xFFFFF8F2),
+            Color(0xFFF1E1D8),
           ],
         ),
       ),
@@ -389,322 +612,329 @@ class _LoginScreenState extends State<LoginScreen>
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Container(
-            width: 104,
-            height: 104,
+            width: 112,
+            height: 112,
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.8),
+              color: Colors.white.withValues(alpha: .82),
               shape: BoxShape.circle,
               boxShadow: [
                 BoxShadow(
-                  color: AppColors.pinkDark.withValues(alpha: 0.08),
-                  blurRadius: 25,
-                  offset: const Offset(0, 8),
+                  color: AppColors.pinkDark.withValues(alpha: .10),
+                  blurRadius: 28,
+                  offset: const Offset(0, 10),
                 ),
               ],
             ),
             child: const Icon(
               Icons.local_florist_rounded,
-              size: 55,
               color: AppColors.pinkDark,
+              size: 58,
             ),
           ),
-          const SizedBox(height: 26),
+          const SizedBox(height: 28),
           const Text(
-            'FLO BUCKET',
+            'F L O   B U C K E T',
+            textAlign: TextAlign.center,
             style: TextStyle(
               color: AppColors.pinkDark,
-              fontSize: 13,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 4,
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 2.4,
             ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 22),
           const Text(
             'Every Flower\nTells a Story.',
             textAlign: TextAlign.center,
             style: TextStyle(
               color: AppColors.text,
-              fontSize: 34,
-              height: 1.2,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -1.2,
+              fontSize: 38,
+              height: 1.18,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -1.3,
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
           Text(
-            'Temukan rangkaian bunga yang indah untuk '
+            'Temukan rangkaian bunga istimewa untuk '
             'mengabadikan setiap momen berharga.',
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: AppColors.text.withValues(alpha: 0.7),
+              color: AppColors.text.withValues(alpha: .72),
               fontSize: 13,
               height: 1.8,
             ),
           ),
-          const SizedBox(height: 30),
-          const Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          const SizedBox(height: 34),
+          const Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 26,
+            runSpacing: 18,
             children: [
-              _WelcomeFeature(
+              _BrandFeature(
                 icon: Icons.spa_outlined,
                 label: 'Fresh Flowers',
               ),
-              SizedBox(width: 20),
-              _WelcomeFeature(
+              _BrandFeature(
                 icon: Icons.favorite_border_rounded,
                 label: 'Made with Love',
               ),
             ],
           ),
+          const SizedBox(height: 42),
+          Text(
+            'A little beauty, delivered with love.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: AppColors.roseGold.withValues(alpha: .95),
+              fontSize: 11,
+              fontStyle: FontStyle.italic,
+              letterSpacing: .4,
+            ),
+          ),
         ],
       ),
     );
   }
 
-  Widget buildLoginCard() {
+  Widget _formCard() {
     return Container(
-      padding: const EdgeInsets.all(26),
+      padding: EdgeInsets.all(
+        MediaQuery.sizeOf(context).width < 380 ? 20 : 28,
+      ),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(28),
         border: Border.all(color: AppColors.divider),
         boxShadow: [
           BoxShadow(
-            color: AppColors.text.withValues(alpha: 0.055),
-            blurRadius: 35,
-            offset: const Offset(0, 12),
+            color: AppColors.text.withValues(alpha: .055),
+            blurRadius: 36,
+            offset: const Offset(0, 13),
           ),
         ],
       ),
-      child: buildLoginForm(),
+      child: _formContent(),
     );
   }
 
-  Widget buildLoginForm() {
+  Widget _formContent() {
     return Form(
-      key: formKey,
+      key: _formKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (MediaQuery.sizeOf(context).width < 760) ...[
-            Container(
-              width: 70,
-              height: 70,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: AppColors.pinkLight,
-                borderRadius: BorderRadius.circular(23),
-              ),
-              child: const Icon(
-                Icons.local_florist_rounded,
-                color: AppColors.pinkDark,
-                size: 39,
+          if (MediaQuery.sizeOf(context).width < 900) ...[
+            Center(
+              child: Container(
+                width: 68,
+                height: 68,
+                decoration: BoxDecoration(
+                  color: AppColors.pinkLight,
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                child: const Icon(
+                  Icons.local_florist_rounded,
+                  color: AppColors.pinkDark,
+                  size: 37,
+                ),
               ),
             ),
-            const SizedBox(height: 19),
+            const SizedBox(height: 16),
             const Text(
               'FLO BUCKET',
+              textAlign: TextAlign.center,
               style: TextStyle(
                 color: AppColors.pinkDark,
                 fontSize: 11,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w800,
                 letterSpacing: 3,
               ),
             ),
-            const SizedBox(height: 13),
+            const SizedBox(height: 22),
           ],
-          Text(
-            isRegisterMode
-                ? 'Create an account'
-                : isAdmin
-                    ? 'Admin access'
-                    : 'Welcome back!',
-            style: const TextStyle(
-              color: AppColors.text,
-              fontSize: 27,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.8,
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 280),
+            transitionBuilder: (child, animation) {
+              return FadeTransition(
+                opacity: animation,
+                child: SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(.025, 0),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: child,
+                ),
+              );
+            },
+            child: Text(
+              _isRegister
+                  ? 'Create an account'
+                  : 'Welcome back!',
+              key: ValueKey('heading-$_isRegister'),
+              style: const TextStyle(
+                color: AppColors.text,
+                fontSize: 27,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -.8,
+              ),
             ),
           ),
-          const SizedBox(height: 7),
+          const SizedBox(height: 8),
           Text(
-            isRegisterMode
+            _isRegister
                 ? 'Buat akun untuk menikmati pengalaman Flo Bucket.'
-                : isAdmin
-                    ? 'Masuk untuk mengelola Flo Bucket.'
-                    : 'Masuk dan temukan bunga favoritmu.',
+                : 'Masuk dan temukan bunga favoritmu.',
             style: const TextStyle(
               color: AppColors.muted,
               fontSize: 12,
-              height: 1.6,
+              height: 1.65,
             ),
           ),
-          const SizedBox(height: 24),
-          if (!isRegisterMode)
-            Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: AppColors.background,
-                borderRadius: BorderRadius.circular(15),
-                border: Border.all(color: AppColors.divider),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _RoleButton(
-                      label: 'Pelanggan',
-                      icon: Icons.person_outline_rounded,
-                      selected: !isAdmin,
-                      onTap: () => changeRole(false),
+          const SizedBox(height: 23),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeInOut,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_isRegister) ...[
+                  _label('Nama lengkap'),
+                  const SizedBox(height: 8),
+                  _input(
+                    controller: _nameController,
+                    hint: 'Nama lengkap kamu',
+                    icon: Icons.person_outline_rounded,
+                    action: TextInputAction.next,
+                    validator: (value) {
+                      if (value == null || value.trim().length < 2) {
+                        return 'Nama minimal 2 karakter.';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                _label('Email'),
+                const SizedBox(height: 8),
+                _input(
+                  controller: _emailController,
+                  hint: 'nama@email.com',
+                  icon: Icons.mail_outline_rounded,
+                  type: TextInputType.emailAddress,
+                  action: TextInputAction.next,
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) {
+                      return 'Email wajib diisi.';
+                    }
+
+                    if (!_validEmail(value)) {
+                      return 'Masukkan alamat email yang valid.';
+                    }
+
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 16),
+                _label('Password'),
+                const SizedBox(height: 8),
+                _input(
+                  controller: _passwordController,
+                  hint: 'Minimal 6 karakter',
+                  icon: Icons.lock_outline_rounded,
+                  obscure: _hidePassword,
+                  action: _isRegister
+                      ? TextInputAction.next
+                      : TextInputAction.done,
+                  submitted: _isRegister ? null : (_) => _login(),
+                  suffix: IconButton(
+                    tooltip: _hidePassword
+                        ? 'Tampilkan password'
+                        : 'Sembunyikan password',
+                    onPressed: () {
+                      setState(() {
+                        _hidePassword = !_hidePassword;
+                      });
+                    },
+                    icon: Icon(
+                      _hidePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      color: AppColors.muted,
+                      size: 20,
                     ),
                   ),
-                  Expanded(
-                    child: _RoleButton(
-                      label: 'Admin',
-                      icon: Icons.shield_outlined,
-                      selected: isAdmin,
-                      onTap: () => changeRole(true),
+                  validator: (value) {
+                    if (value == null || value.isEmpty) {
+                      return 'Password wajib diisi.';
+                    }
+
+                    if (value.length < 6) {
+                      return 'Password minimal 6 karakter.';
+                    }
+
+                    return null;
+                  },
+                ),
+                if (_isRegister) ...[
+                  const SizedBox(height: 16),
+                  _label('Konfirmasi password'),
+                  const SizedBox(height: 8),
+                  _input(
+                    controller: _confirmPasswordController,
+                    hint: 'Ulangi password',
+                    icon: Icons.lock_reset_rounded,
+                    obscure: _hideConfirmPassword,
+                    action: TextInputAction.done,
+                    submitted: (_) => _register(),
+                    suffix: IconButton(
+                      tooltip: _hideConfirmPassword
+                          ? 'Tampilkan password'
+                          : 'Sembunyikan password',
+                      onPressed: () {
+                        setState(() {
+                          _hideConfirmPassword =
+                              !_hideConfirmPassword;
+                        });
+                      },
+                      icon: Icon(
+                        _hideConfirmPassword
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                        color: AppColors.muted,
+                        size: 20,
+                      ),
                     ),
+                    validator: (value) {
+                      if (value == null || value.isEmpty) {
+                        return 'Konfirmasi password wajib diisi.';
+                      }
+
+                      if (value != _passwordController.text) {
+                        return 'Password tidak sama.';
+                      }
+
+                      return null;
+                    },
                   ),
                 ],
-              ),
+              ],
             ),
-          if (!isRegisterMode) const SizedBox(height: 23),
-          if (isRegisterMode) ...[
-            fieldLabel('Nama lengkap'),
-            const SizedBox(height: 8),
-            inputField(
-              controller: nameController,
-              hint: 'Nama lengkap kamu',
-              icon: Icons.person_outline_rounded,
-              action: TextInputAction.next,
-              validator: (value) {
-                if (value == null || value.trim().isEmpty) {
-                  return 'Nama lengkap wajib diisi.';
-                }
-                if (value.trim().length < 2) {
-                  return 'Nama minimal 2 karakter.';
-                }
-                return null;
-              },
-            ),
-            const SizedBox(height: 17),
-          ],
-          fieldLabel('Email'),
-          const SizedBox(height: 8),
-          inputField(
-            controller: emailController,
-            hint: isAdmin ? 'admin@flobucket.com' : 'nama@email.com',
-            icon: Icons.mail_outline_rounded,
-            type: TextInputType.emailAddress,
-            action: TextInputAction.next,
-            validator: (value) {
-              if (value == null || value.trim().isEmpty) {
-                return 'Email wajib diisi.';
-              }
-              if (!isValidEmail(value.trim())) {
-                return 'Masukkan alamat email yang valid.';
-              }
-              return null;
-            },
           ),
-          const SizedBox(height: 17),
-          fieldLabel('Password'),
-          const SizedBox(height: 8),
-          inputField(
-            controller: passwordController,
-            hint: 'Minimal 6 karakter',
-            icon: Icons.lock_outline_rounded,
-            obscure: obscurePassword,
-            action: isRegisterMode
-                ? TextInputAction.next
-                : TextInputAction.done,
-            submitted: isRegisterMode ? null : (_) => login(),
-            suffix: IconButton(
-              tooltip: obscurePassword
-                  ? 'Tampilkan password'
-                  : 'Sembunyikan password',
-              onPressed: () {
-                setState(() {
-                  obscurePassword = !obscurePassword;
-                });
-              },
-              icon: Icon(
-                obscurePassword
-                    ? Icons.visibility_outlined
-                    : Icons.visibility_off_outlined,
-                color: AppColors.muted,
-                size: 20,
-              ),
-            ),
-            validator: (value) {
-              if (value == null || value.isEmpty) {
-                return 'Password wajib diisi.';
-              }
-              if (value.length < 6) {
-                return 'Password minimal 6 karakter.';
-              }
-              return null;
-            },
-          ),
-          if (isRegisterMode) ...[
-            const SizedBox(height: 17),
-            fieldLabel('Konfirmasi password'),
-            const SizedBox(height: 8),
-            inputField(
-              controller: confirmPasswordController,
-              hint: 'Ulangi password',
-              icon: Icons.lock_reset_rounded,
-              obscure: obscureConfirmPassword,
-              action: TextInputAction.done,
-              submitted: (_) => register(),
-              suffix: IconButton(
-                tooltip: obscureConfirmPassword
-                    ? 'Tampilkan password'
-                    : 'Sembunyikan password',
-                onPressed: () {
-                  setState(() {
-                    obscureConfirmPassword = !obscureConfirmPassword;
-                  });
-                },
-                icon: Icon(
-                  obscureConfirmPassword
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                  color: AppColors.muted,
-                  size: 20,
-                ),
-              ),
-              validator: (value) {
-                if (value == null || value.isEmpty) {
-                  return 'Konfirmasi password wajib diisi.';
-                }
-                if (value != passwordController.text) {
-                  return 'Konfirmasi password tidak cocok.';
-                }
-                return null;
-              },
-            ),
-          ],
-          AnimatedSize(
-            duration: const Duration(milliseconds: 220),
-            child: buildMessage(),
-          ),
-          const SizedBox(height: 22),
+          _message(),
+          const SizedBox(height: 20),
           SizedBox(
             height: 52,
             child: FilledButton(
-              onPressed: isLoading
+              onPressed: _loading
                   ? null
-                  : isRegisterMode
-                      ? register
-                      : login,
+                  : (_isRegister ? _register : _login),
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.pinkDark,
                 foregroundColor: Colors.white,
                 disabledBackgroundColor:
-                    AppColors.pinkDark.withValues(alpha: 0.65),
+                    AppColors.pinkDark.withValues(alpha: .6),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(15),
                 ),
@@ -712,7 +942,7 @@ class _LoginScreenState extends State<LoginScreen>
               ),
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 180),
-                child: isLoading
+                child: _loading
                     ? const SizedBox(
                         key: ValueKey('loading'),
                         width: 21,
@@ -723,25 +953,19 @@ class _LoginScreenState extends State<LoginScreen>
                         ),
                       )
                     : Row(
-                        key: ValueKey(
-                          isRegisterMode ? 'register' : 'login',
-                        ),
+                        key: ValueKey('action-$_isRegister'),
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Text(
-                            isRegisterMode
-                                ? 'Buat Akun'
-                                : isAdmin
-                                    ? 'Masuk ke Dashboard'
-                                    : 'Masuk',
+                            _isRegister ? 'Buat Akun' : 'Masuk',
                             style: const TextStyle(
                               fontSize: 13,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                           const SizedBox(width: 9),
                           Icon(
-                            isRegisterMode
+                            _isRegister
                                 ? Icons.person_add_alt_1_rounded
                                 : Icons.arrow_forward_rounded,
                             size: 17,
@@ -751,212 +975,88 @@ class _LoginScreenState extends State<LoginScreen>
               ),
             ),
           ),
-          if (!isAdmin && !isRegisterMode) ...[
-            const SizedBox(height: 24),
-            buildDivider(),
-            const SizedBox(height: 19),
-            const Text(
-              'Atau masuk dengan',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.muted, fontSize: 11),
-            ),
-            const SizedBox(height: 15),
-            Row(
-              children: [
-                Expanded(
-                  child: _SocialButton(
-                    label: 'Google',
-                    icon: Icons.g_mobiledata_rounded,
-                    onTap: () => showSocialLoginInfo('Google'),
+          if (!_isRegister) ...[
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: _loading ? null : _resetPassword,
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.pinkDark,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 10,
                   ),
                 ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: _SocialButton(
-                    label: 'Facebook',
-                    icon: Icons.facebook_rounded,
-                    onTap: () => showSocialLoginInfo('Facebook'),
+                child: const Text(
+                  'Lupa password?',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: _SocialButton(
-                    label: 'Apple',
-                    icon: Icons.apple,
-                    onTap: () => showSocialLoginInfo('Apple'),
-                  ),
-                ),
-              ],
+              ),
             ),
           ],
-          const SizedBox(height: 17),
-          if (!isAdmin)
-            Wrap(
-              alignment: WrapAlignment.center,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  isRegisterMode
-                      ? 'Sudah punya akun? '
-                      : 'Belum punya akun? ',
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                _isRegister
+                    ? 'Sudah punya akun? '
+                    : 'Belum punya akun? ',
+                style: const TextStyle(
+                  color: AppColors.muted,
+                  fontSize: 11,
+                ),
+              ),
+              TextButton(
+                onPressed: _loading
+                    ? null
+                    : () => _setMode(register: !_isRegister),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.pinkDark,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Text(
+                  _isRegister ? 'Masuk sekarang' : 'Daftar sekarang',
                   style: const TextStyle(
-                    color: AppColors.muted,
                     fontSize: 11,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
-                TextButton(
-                  onPressed: () => changeMode(!isRegisterMode),
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    foregroundColor: AppColors.pinkDark,
-                  ),
-                  child: Text(
-                    isRegisterMode ? 'Masuk sekarang' : 'Daftar sekarang',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
           Center(
-            child: TextButton(
-              onPressed: () => Navigator.maybePop(context),
+            child: TextButton.icon(
+              onPressed: _goBack,
+              icon: const Icon(
+                Icons.arrow_back_rounded,
+                size: 15,
+              ),
+              label: const Text('Kembali ke halaman utama'),
               style: TextButton.styleFrom(
                 foregroundColor: AppColors.muted,
-              ),
-              child: const Text(
-                'Kembali ke halaman utama',
-                style: TextStyle(
+                textStyle: const TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
                 ),
               ),
             ),
           ),
-          if (isAdmin) ...[
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.ivory.withValues(alpha: 0.65),
-                borderRadius: BorderRadius.circular(15),
-                border: Border.all(color: AppColors.divider),
-              ),
-              child: const Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.info_outline_rounded,
-                        size: 16,
-                        color: AppColors.roseGold,
-                      ),
-                      SizedBox(width: 7),
-                      Text(
-                        'Akun Demo Admin',
-                        style: TextStyle(
-                          color: AppColors.text,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: 10),
-                  Text(
-                    'Email: admin@flobucket.com\nPassword: Admin123!',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: AppColors.muted,
-                      fontSize: 11,
-                      height: 1.8,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
         ],
       ),
     );
   }
 
-  Widget buildMessage() {
-    if (errorMessage == null && successMessage == null) {
-      return const SizedBox.shrink();
-    }
-
-    final hasError = errorMessage != null;
-    final message = errorMessage ?? successMessage!;
-    final color = hasError ? AppColors.error : AppColors.green;
-
-    return Container(
-      margin: const EdgeInsets.only(top: 14),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.2)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            hasError
-                ? Icons.error_outline_rounded
-                : Icons.check_circle_outline_rounded,
-            color: color,
-            size: 18,
-          ),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Text(
-              message,
-              style: TextStyle(
-                color: color,
-                fontSize: 11,
-                height: 1.5,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget buildDivider() {
-    return Row(
-      children: [
-        const Expanded(
-          child: Divider(color: AppColors.divider),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Text(
-            'OR',
-            style: TextStyle(
-              color: AppColors.muted.withValues(alpha: 0.8),
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.5,
-            ),
-          ),
-        ),
-        const Expanded(
-          child: Divider(color: AppColors.divider),
-        ),
-      ],
-    );
-  }
-
-  Widget fieldLabel(String label) {
+  Widget _label(String value) {
     return Text(
-      label,
+      value,
       style: const TextStyle(
         color: AppColors.text,
         fontSize: 12,
@@ -965,7 +1065,7 @@ class _LoginScreenState extends State<LoginScreen>
     );
   }
 
-  Widget inputField({
+  Widget _input({
     required TextEditingController controller,
     required String hint,
     required IconData icon,
@@ -994,7 +1094,11 @@ class _LoginScreenState extends State<LoginScreen>
           color: AppColors.textLight,
           fontSize: 12,
         ),
-        prefixIcon: Icon(icon, color: AppColors.pink, size: 20),
+        prefixIcon: Icon(
+          icon,
+          color: AppColors.pink,
+          size: 20,
+        ),
         suffixIcon: suffix,
         filled: true,
         fillColor: AppColors.background,
@@ -1010,7 +1114,9 @@ class _LoginScreenState extends State<LoginScreen>
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(15),
-          borderSide: const BorderSide(color: AppColors.divider),
+          borderSide: const BorderSide(
+            color: AppColors.divider,
+          ),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(15),
@@ -1021,7 +1127,9 @@ class _LoginScreenState extends State<LoginScreen>
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(15),
-          borderSide: const BorderSide(color: AppColors.error),
+          borderSide: const BorderSide(
+            color: AppColors.error,
+          ),
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(15),
@@ -1033,130 +1141,61 @@ class _LoginScreenState extends State<LoginScreen>
       ),
     );
   }
-}
 
-class _RoleButton extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
+  Widget _message() {
+    if (_error == null && _success == null) {
+      return const SizedBox.shrink();
+    }
 
-  const _RoleButton({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
+    final isError = _error != null;
+    final color = isError ? AppColors.error : AppColors.green;
 
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      decoration: BoxDecoration(
-        color: selected ? Colors.white : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: selected
-            ? [
-                BoxShadow(
-                  color: AppColors.text.withValues(alpha: 0.055),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ]
-            : [],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 220),
+      child: Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(top: 14),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: .08),
           borderRadius: BorderRadius.circular(12),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              vertical: 12,
-              horizontal: 8,
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  icon,
-                  size: 17,
-                  color: selected
-                      ? AppColors.pinkDark
-                      : AppColors.muted,
-                ),
-                const SizedBox(width: 7),
-                Flexible(
-                  child: Text(
-                    label,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: selected
-                          ? AppColors.pinkDark
-                          : AppColors.muted,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+          border: Border.all(
+            color: color.withValues(alpha: .2),
           ),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              isError
+                  ? Icons.error_outline_rounded
+                  : Icons.check_circle_outline_rounded,
+              color: color,
+              size: 18,
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Text(
+                _error ?? _success!,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 11,
+                  height: 1.5,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _SocialButton extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final VoidCallback onTap;
-
-  const _SocialButton({
-    required this.label,
-    required this.icon,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return OutlinedButton(
-      onPressed: onTap,
-      style: OutlinedButton.styleFrom(
-        foregroundColor: AppColors.text,
-        side: const BorderSide(color: AppColors.divider),
-        padding: const EdgeInsets.symmetric(
-          vertical: 13,
-          horizontal: 5,
-        ),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(13),
-        ),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 22),
-          const SizedBox(height: 5),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _WelcomeFeature extends StatelessWidget {
+class _BrandFeature extends StatelessWidget {
   final IconData icon;
   final String label;
 
-  const _WelcomeFeature({
+  const _BrandFeature({
     required this.icon,
     required this.label,
   });
@@ -1164,8 +1203,13 @@ class _WelcomeFeature extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, color: AppColors.pinkDark, size: 23),
+        Icon(
+          icon,
+          color: AppColors.pinkDark,
+          size: 23,
+        ),
         const SizedBox(height: 8),
         Text(
           label,
@@ -1180,11 +1224,11 @@ class _WelcomeFeature extends StatelessWidget {
   }
 }
 
-class _DecorativeCircle extends StatelessWidget {
+class _SoftCircle extends StatelessWidget {
   final double size;
   final Color color;
 
-  const _DecorativeCircle({
+  const _SoftCircle({
     required this.size,
     required this.color,
   });

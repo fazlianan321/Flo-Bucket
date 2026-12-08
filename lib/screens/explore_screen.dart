@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import '../data/flower_data.dart';
 import '../services/cart_service.dart';
+import '../services/product_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/product_card.dart';
 import 'product_detail_screen.dart';
@@ -34,15 +35,19 @@ class _ExploreScreenState extends State<ExploreScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final filtered = flowerProducts
-        .where(
-          (product) =>
-              product.name.toLowerCase().contains(query.toLowerCase()) ||
-              product.category.toLowerCase().contains(query.toLowerCase()),
-        )
-        .toList();
+    return StreamBuilder<List<FlowerProduct>>(
+      stream: ProductService.instance.watchActiveProducts(),
+      builder: (context, snapshot) {
+        final products = snapshot.data ?? flowerProducts;
+        final filtered = products
+            .where(
+              (product) =>
+                  product.name.toLowerCase().contains(query.toLowerCase()) ||
+                  product.category.toLowerCase().contains(query.toLowerCase()),
+            )
+            .toList();
 
-    return CustomScrollView(
+        return CustomScrollView(
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
@@ -147,6 +152,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
             ),
           ),
       ],
+        );
+      },
     );
   }
 }
