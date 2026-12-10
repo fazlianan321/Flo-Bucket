@@ -51,7 +51,9 @@ class _MainNavigationState extends State<MainNavigation>
           isLoggedIn: isLoggedIn,
           onRequireLogin: () => _openLogin(targetIndex: 1),
         ),
-        const CartScreen(),
+         CartScreen(
+  onExplore: () => _changePage(1),
+),
         const OrdersScreen(),
         const ProfileScreen(),
       ];

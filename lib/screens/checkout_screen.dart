@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../services/cart_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/currency_formatter.dart';
+import '../widgets/flo_map_picker.dart';
 
 class CheckoutScreen extends StatefulWidget {
   const CheckoutScreen({super.key});
@@ -30,10 +31,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   bool _isSubmitting = false;
   bool _saveAddress = true;
 
-  // Pilihan awal: Delivery.
   String _deliveryMethod = 'delivery';
+  String _addressType = 'Rumah';
 
   String? _errorMessage;
+
+  double? _selectedLatitude;
+  double? _selectedLongitude;
 
   bool get _isPickup => _deliveryMethod == 'pickup';
 
@@ -42,6 +46,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     super.initState();
     _loadCustomerData();
   }
+
+  // ============================================================
+  // LOAD CUSTOMER DATA
+  // ============================================================
 
   Future<void> _loadCustomerData() async {
     try {
@@ -69,6 +77,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
       _phoneController.text = data['phone']?.toString() ?? '';
       _addressController.text = data['address']?.toString() ?? '';
+
+      _addressType = data['addressType']?.toString() ?? 'Rumah';
+
+      final latitude = data['latitude'];
+      final longitude = data['longitude'];
+
+      if (latitude is num && longitude is num) {
+        _selectedLatitude = latitude.toDouble();
+        _selectedLongitude = longitude.toDouble();
+      }
     } catch (e) {
       _errorMessage = 'Gagal memuat profil pelanggan.';
     }
@@ -78,7 +96,47 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
+  // ============================================================
+  // MAP LOCATION CALLBACKS
+  // ============================================================
+
+  void _onMapLocationChanged(
+    String address,
+    double latitude,
+    double longitude,
+  ) {
+    if (!mounted) return;
+
+    setState(() {
+      if (!_isPickup && address.trim().isNotEmpty) {
+        _addressController.text = address;
+      }
+
+      _selectedLatitude = latitude;
+      _selectedLongitude = longitude;
+    });
+  }
+
+  void _onMapLocationCleared() {
+    if (!mounted) return;
+
+    setState(() {
+      _selectedLatitude = null;
+      _selectedLongitude = null;
+
+      if (!_isPickup) {
+        _addressController.clear();
+      }
+    });
+  }
+
+  // ============================================================
+  // SUBMIT CHECKOUT
+  // ============================================================
+
   Future<void> _submitCheckout() async {
+    if (_isSubmitting) return;
+
     if (!_formKey.currentState!.validate()) return;
 
     final user = FirebaseAuth.instance.currentUser;
@@ -91,6 +149,25 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
     if (cart.isEmpty) {
       _showMessage('Keranjang kamu masih kosong.');
+      return;
+    }
+
+    if (!_isPickup &&
+        _addressController.text.trim().length < 10) {
+      _showMessage(
+        'Pilih alamat dari pencarian atau tentukan lokasi pada peta.',
+      );
+      return;
+    }
+
+    if (_selectedLatitude == null ||
+        _selectedLongitude == null) {
+      _showMessage(
+        _isPickup
+            ? 'Lokasi toko belum berhasil ditemukan. '
+                'Periksa alamat toko dan koneksi internet.'
+            : 'Tentukan lokasi pengiriman pada peta terlebih dahulu.',
+      );
       return;
     }
 
@@ -107,7 +184,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           _isPickup ? _storeAddress : _addressController.text.trim();
 
       final deliveryMethod = _deliveryMethod;
-      final shippingCost = 0;
+
+      // Biaya delivery belum dihitung pada tahap ini.
+      // Pick Up tetap gratis.
+      const shippingCost = 0;
+
+      final latitude = _selectedLatitude!;
+      final longitude = _selectedLongitude!;
 
       await db.runTransaction((transaction) async {
         final productRefs = cart.items.map((item) {
@@ -120,7 +203,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         final productSnapshots =
             <DocumentSnapshot<Map<String, dynamic>>>[];
 
-        // Baca semua produk sebelum melakukan penulisan.
+        // Semua pembacaan dokumen dilakukan sebelum penulisan.
         for (final ref in productRefs) {
           productSnapshots.add(await transaction.get(ref));
         }
@@ -141,7 +224,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           final productData = snapshot.data()!;
 
           final isActive = productData['isActive'] as bool? ?? true;
-          final stock = (productData['stock'] as num?)?.toInt() ?? 0;
+          final stock =
+              (productData['stock'] as num?)?.toInt() ?? 0;
           final currentPrice =
               (productData['price'] as num?)?.toInt() ?? 0;
 
@@ -166,7 +250,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           subtotal += itemTotal;
 
           orderItems.add({
-            // ID numerik untuk validasi produk di backend.
             'productId':
                 (productData['id'] as num?)?.toInt() ??
                     item.product.id,
@@ -192,23 +275,22 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           'phone': customerPhone,
           'note': _noteController.text.trim(),
 
-          // Metode penerimaan pesanan.
           'deliveryMethod': deliveryMethod,
 
-          // Alamat yang digunakan untuk pesanan.
           'address': deliveryAddress,
+          'addressType': _isPickup ? 'Toko' : _addressType,
 
-          // Alamat toko hanya untuk Pick Up.
           'pickupAddress': _isPickup ? _storeAddress : null,
+          'deliveryAddress': _isPickup ? null : deliveryAddress,
 
-          // Alamat tujuan hanya untuk Delivery.
-          'deliveryAddress': _isPickup
-              ? null
-              : deliveryAddress,
+          'latitude': latitude,
+          'longitude': longitude,
 
           'items': orderItems,
           'subtotal': subtotal,
           'shippingCost': shippingCost,
+          'shippingCostStatus':
+              _isPickup ? 'free' : 'pending_confirmation',
           'total': total,
 
           'orderStatus': 'pending',
@@ -221,8 +303,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         });
       });
 
-      // Simpan profil pelanggan tanpa membuat pesanan gagal
-      // jika proses penyimpanan profil mengalami kendala.
+      // Simpan informasi profil pelanggan.
       if (_saveAddress) {
         try {
           final profileData = <String, dynamic>{
@@ -231,9 +312,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             'updatedAt': FieldValue.serverTimestamp(),
           };
 
-          // Jangan mengganti alamat profil dengan alamat toko.
           if (!_isPickup) {
             profileData['address'] = deliveryAddress;
+            profileData['addressType'] = _addressType;
+            profileData['latitude'] = latitude;
+            profileData['longitude'] = longitude;
           }
 
           await db
@@ -241,7 +324,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               .doc(user.uid)
               .set(profileData, SetOptions(merge: true));
         } catch (_) {
-          // Pesanan sudah berhasil dibuat.
+          // Pesanan tetap berhasil meskipun profil gagal disimpan.
         }
       }
 
@@ -271,6 +354,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
+  // ============================================================
+  // HELPER
+  // ============================================================
+
   void _showMessage(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -291,6 +378,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     _noteController.dispose();
     super.dispose();
   }
+
+  // ============================================================
+  // BUILD
+  // ============================================================
 
   @override
   Widget build(BuildContext context) {
@@ -333,9 +424,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   builder: (context, _) {
                     if (cart.isEmpty) {
                       return const Center(
-                        child: Text(
-                          'Keranjang kamu masih kosong.',
-                        ),
+                        child: Text('Keranjang kamu masih kosong.'),
                       );
                     }
 
@@ -376,7 +465,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                             title: 'Delivery',
                                             subtitle:
                                                 'Antar ke alamatmu',
-                                            icon: Icons.local_shipping_rounded,
+                                            icon:
+                                                Icons.local_shipping_rounded,
                                           ),
                                         ),
                                       ],
@@ -387,49 +477,108 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                     if (_isPickup) ...[
                                       _sectionTitle(
                                         'Lokasi Pengambilan',
-                                        'Silakan ambil pesanan langsung '
-                                            'di toko Flo Bucket.',
+                                        'Lokasi toko Flo Bucket ditampilkan '
+                                            'pada peta.',
                                       ),
                                       const SizedBox(height: 14),
+
                                       _pickupLocationCard(),
+
+                                      const SizedBox(height: 15),
+
+                                      _mapCard(
+                                        fixedLocation: true,
+                                        initialAddress: _storeAddress,
+                                      ),
                                     ] else ...[
                                       _sectionTitle(
-                                        'Informasi Penerima',
-                                        'Pastikan data pengiriman '
-                                            'sudah benar.',
+                                        'Informasi Pengiriman',
+                                        'Masukkan kontak dan tentukan '
+                                            'lokasi tujuan pengiriman.',
                                       ),
                                       const SizedBox(height: 18),
+
                                       _inputField(
-                                        controller: _addressController,
-                                        label: 'Alamat Lengkap',
-                                        hint:
-                                            'Jalan, nomor rumah, kecamatan, kota...',
-                                        icon:
-                                            Icons.location_on_outlined,
-                                        maxLines: 3,
+                                        controller: _phoneController,
+                                        label: 'Nomor Telepon Penerima',
+                                        hint: 'Contoh: 081234567890',
+                                        icon: Icons.phone_outlined,
+                                        keyboardType:
+                                            TextInputType.phone,
                                         validator: (value) {
-                                          if (value == null ||
-                                              value.trim().length < 10) {
-                                            return 'Masukkan alamat lengkap.';
+                                          final phone =
+                                              value?.trim() ?? '';
+
+                                          if (phone.length < 9 ||
+                                              phone.length > 15) {
+                                            return 'Masukkan nomor telepon yang valid.';
                                           }
+
                                           return null;
                                         },
                                       ),
+
+                                      const SizedBox(height: 18),
+
+                                      _sectionTitle(
+                                        'Alamat dan Titik Pengiriman',
+                                        'Cari alamat melalui kolom pencarian '
+                                            'atau geser peta untuk menentukan '
+                                            'lokasi pengantaran.',
+                                      ),
+                                      const SizedBox(height: 12),
+
+                                      _mapCard(
+                                        fixedLocation: false,
+                                        initialAddress:
+                                            _addressController.text.trim(),
+                                        initialLatitude:
+                                            _selectedLatitude,
+                                        initialLongitude:
+                                            _selectedLongitude,
+                                      ),
+
+                                      const SizedBox(height: 18),
+
+                                      _sectionTitle(
+                                        'Jenis Alamat',
+                                        'Pilih jenis alamat tujuan.',
+                                      ),
+                                      const SizedBox(height: 12),
+
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: _addressTypeCard(
+                                              'Rumah',
+                                              Icons.home_rounded,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: _addressTypeCard(
+                                              'Kantor',
+                                              Icons.business_rounded,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ],
 
-                                    const SizedBox(height: 22),
+                                    const SizedBox(height: 25),
 
                                     _sectionTitle(
-                                      'Kontak Pelanggan',
-                                      'Informasi untuk konfirmasi pesanan.',
+                                      'Informasi Penerima',
+                                      'Nama penerima pesanan.',
                                     ),
-                                    const SizedBox(height: 18),
+                                    const SizedBox(height: 16),
 
                                     _inputField(
                                       controller: _nameController,
                                       label: 'Nama Penerima',
                                       hint: 'Masukkan nama lengkap',
-                                      icon: Icons.person_outline_rounded,
+                                      icon:
+                                          Icons.person_outline_rounded,
                                       validator: (value) {
                                         if (value == null ||
                                             value.trim().isEmpty) {
@@ -438,26 +587,30 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                         return null;
                                       },
                                     ),
-                                    const SizedBox(height: 15),
 
-                                    _inputField(
-                                      controller: _phoneController,
-                                      label: 'Nomor Telepon',
-                                      hint: 'Contoh: 081234567890',
-                                      icon: Icons.phone_outlined,
-                                      keyboardType: TextInputType.phone,
-                                      validator: (value) {
-                                        final phone =
-                                            value?.trim() ?? '';
+                                    if (_isPickup) ...[
+                                      const SizedBox(height: 15),
 
-                                        if (phone.length < 9 ||
-                                            phone.length > 15) {
-                                          return 'Masukkan nomor telepon yang valid.';
-                                        }
+                                      _inputField(
+                                        controller: _phoneController,
+                                        label: 'Nomor Telepon',
+                                        hint: 'Contoh: 081234567890',
+                                        icon: Icons.phone_outlined,
+                                        keyboardType:
+                                            TextInputType.phone,
+                                        validator: (value) {
+                                          final phone =
+                                              value?.trim() ?? '';
 
-                                        return null;
-                                      },
-                                    ),
+                                          if (phone.length < 9 ||
+                                              phone.length > 15) {
+                                            return 'Masukkan nomor telepon yang valid.';
+                                          }
+
+                                          return null;
+                                        },
+                                      ),
+                                    ],
 
                                     const SizedBox(height: 15),
 
@@ -532,7 +685,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                                   ),
                                                   const SizedBox(height: 5),
                                                   Text(
-                                                    '${item.quantity} × ${formatRupiah(item.product.price)}',
+                                                    '${item.quantity} × '
+                                                    '${formatRupiah(item.product.price)}',
                                                     style: const TextStyle(
                                                       color: AppColors.muted,
                                                       fontSize: 11,
@@ -560,6 +714,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                 ),
                               ),
                             ),
+
                             _checkoutBottom(cart),
                           ],
                         ),
@@ -569,6 +724,157 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 ),
     );
   }
+
+  // ============================================================
+  // MAP CARD
+  // ============================================================
+
+  Widget _mapCard({
+    required bool fixedLocation,
+    required String initialAddress,
+    double? initialLatitude,
+    double? initialLongitude,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(19),
+        border: Border.all(color: AppColors.divider),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                fixedLocation
+                    ? Icons.lock_rounded
+                    : Icons.location_searching_rounded,
+                color: AppColors.pinkDark,
+                size: 18,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  fixedLocation
+                      ? 'Lokasi toko Flo Bucket'
+                      : 'Pilih lokasi pengantaran',
+                  style: const TextStyle(
+                    color: AppColors.text,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              if (fixedLocation)
+                const Text(
+                  'Terkunci',
+                  style: TextStyle(
+                    color: AppColors.green,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: FloMapPicker(
+              key: ValueKey(_deliveryMethod),
+              initialAddress: initialAddress,
+              fixedLocation: fixedLocation,
+              initialLatitude: initialLatitude,
+              initialLongitude: initialLongitude,
+              onLocationChanged: _onMapLocationChanged,
+              onLocationCleared: _onMapLocationCleared,
+            ),
+          ),
+
+          const SizedBox(height: 10),
+
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(
+                Icons.info_outline_rounded,
+                size: 16,
+                color: AppColors.roseGold,
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  fixedLocation
+                      ? 'Pin lokasi toko tidak dapat digeser.'
+                      : 'Geser peta sampai pin berada tepat di lokasi '
+                          'pengantaran. Alamat akan diperbarui otomatis.',
+                  style: const TextStyle(
+                    color: AppColors.muted,
+                    fontSize: 10,
+                    height: 1.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ============================================================
+  // ADDRESS TYPE CARD
+  // ============================================================
+
+  Widget _addressTypeCard(String type, IconData icon) {
+    final selected = _addressType == type;
+
+    return InkWell(
+      onTap: () {
+        setState(() => _addressType = type);
+      },
+      borderRadius: BorderRadius.circular(15),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(vertical: 15),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.pinkLight : Colors.white,
+          borderRadius: BorderRadius.circular(15),
+          border: Border.all(
+            color: selected
+                ? AppColors.pinkDark
+                : AppColors.divider,
+            width: selected ? 1.4 : 1,
+          ),
+        ),
+        child: Column(
+          children: [
+            Icon(
+              icon,
+              color:
+                  selected ? AppColors.pinkDark : AppColors.roseGold,
+              size: 23,
+            ),
+            const SizedBox(height: 7),
+            Text(
+              type,
+              style: TextStyle(
+                color: selected ? AppColors.pinkDark : AppColors.text,
+                fontWeight: FontWeight.w700,
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ============================================================
+  // DELIVERY METHOD CARD
+  // ============================================================
 
   Widget _methodCard({
     required String method,
@@ -582,8 +888,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       onTap: _isSubmitting
           ? null
           : () {
+              if (_deliveryMethod == method) return;
+
               setState(() {
                 _deliveryMethod = method;
+
+                // Reset koordinat agar map picker baru
+                // menentukan lokasi sesuai metode penerimaan.
+                _selectedLatitude = null;
+                _selectedLongitude = null;
               });
             },
       borderRadius: BorderRadius.circular(18),
@@ -602,7 +915,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           boxShadow: selected
               ? [
                   BoxShadow(
-                    color: AppColors.pinkDark.withValues(alpha: 0.07),
+                    color:
+                        AppColors.pinkDark.withValues(alpha: 0.07),
                     blurRadius: 12,
                     offset: const Offset(0, 4),
                   ),
@@ -616,9 +930,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               children: [
                 Icon(
                   icon,
-                  color: selected
-                      ? AppColors.pinkDark
-                      : AppColors.roseGold,
+                  color:
+                      selected ? AppColors.pinkDark : AppColors.roseGold,
                   size: 25,
                 ),
                 const Spacer(),
@@ -653,13 +966,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ),
             const SizedBox(height: 9),
             Text(
-              'Gratis',
+              method == 'pickup' ? 'Gratis' : 'Biaya dikonfirmasi',
               style: TextStyle(
-                color: selected
-                    ? AppColors.pinkDark
-                    : AppColors.green,
+                color:
+                    selected ? AppColors.pinkDark : AppColors.green,
                 fontWeight: FontWeight.w800,
-                fontSize: 11,
+                fontSize: 10,
               ),
             ),
           ],
@@ -667,6 +979,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       ),
     );
   }
+
+  // ============================================================
+  // PICKUP LOCATION CARD
+  // ============================================================
 
   Widget _pickupLocationCard() {
     return Container(
@@ -782,6 +1098,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
+  // ============================================================
+  // CHECKOUT BOTTOM
+  // ============================================================
+
   Widget _checkoutBottom(CartService cart) {
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
@@ -835,10 +1155,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     ),
                   ),
                 ),
-                const Text(
-                  'Gratis',
+                Text(
+                  _isPickup ? 'Gratis' : 'Dikonfirmasi',
                   style: TextStyle(
-                    color: AppColors.green,
+                    color:
+                        _isPickup ? AppColors.green : AppColors.roseGold,
                     fontWeight: FontWeight.w700,
                     fontSize: 12,
                   ),
@@ -869,6 +1190,19 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 ),
               ],
             ),
+            if (!_isPickup) ...[
+              const SizedBox(height: 6),
+              const Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  'Belum termasuk biaya pengiriman.',
+                  style: TextStyle(
+                    color: AppColors.muted,
+                    fontSize: 10,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 14),
             SizedBox(
               width: double.infinity,
@@ -906,6 +1240,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
+  // ============================================================
+  // SECTION TITLE
+  // ============================================================
+
   Widget _sectionTitle(String title, String subtitle) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -929,6 +1267,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       ],
     );
   }
+
+  // ============================================================
+  // INPUT FIELD
+  // ============================================================
 
   Widget _inputField({
     required TextEditingController controller,
@@ -1001,6 +1343,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 }
 
+// ================================================================
+// ORDER CREATED SCREEN
+// ================================================================
+
 class _OrderCreatedScreen extends StatelessWidget {
   final String orderId;
   final String deliveryMethod;
@@ -1053,7 +1399,8 @@ class _OrderCreatedScreen extends StatelessWidget {
                       ? 'Pesananmu tercatat dengan metode Pick Up. '
                           'Silakan ambil pesanan di toko Flo Bucket.'
                       : 'Pesananmu tercatat dengan metode Delivery. '
-                          'Pesanan akan diproses untuk dikirim ke alamat tujuan.',
+                          'Biaya pengiriman akan dikonfirmasi berdasarkan '
+                          'alamat tujuan.',
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     color: AppColors.muted,
