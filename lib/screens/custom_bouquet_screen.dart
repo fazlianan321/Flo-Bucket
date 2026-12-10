@@ -14,7 +14,12 @@ class CustomBouquetScreen extends StatefulWidget {
   State<CustomBouquetScreen> createState() => _CustomBouquetScreenState();
 }
 
-class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
+class _CustomBouquetScreenState extends State<CustomBouquetScreen>
+    with SingleTickerProviderStateMixin {
+  // =========================================================
+  // COMMIT 1 — STATE DAN KONFIGURASI
+  // =========================================================
+
   String flower = 'Mawar';
   String wrapper = 'Pink Pastel';
   String ribbon = 'Satin';
@@ -24,6 +29,11 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
   three.Group? _bouquetGroup;
 
   bool is3DLoading = true;
+  bool _isDisposed = false;
+
+  double _elapsed = 0;
+
+  late final AnimationController _pageController;
 
   final Map<String, int> flowerQuantities = {
     'Mawar': 12,
@@ -136,18 +146,26 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
   @override
   void initState() {
     super.initState();
+
+    _pageController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1000),
+    )..forward();
+
     _init3DScene();
   }
 
   @override
   void dispose() {
+    _isDisposed = true;
+    _pageController.dispose();
     threeJs?.dispose();
     threeJs = null;
     super.dispose();
   }
 
   // =========================================================
-  // INISIALISASI THREE JS
+  // COMMIT 2 — INISIALISASI THREE JS DAN LIGHTING
   // =========================================================
 
   void _init3DScene() {
@@ -177,18 +195,18 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
         controls.enableDamping = true;
         controls.dampingFactor = 0.06;
 
-        final ambient = three.AmbientLight(0xffffff, 1.3);
+        final ambient = three.AmbientLight(0xffffff, 1.5);
         setup.scene.add(ambient);
 
-        final mainLight = three.DirectionalLight(0xffffff, 2.0);
+        final mainLight = three.DirectionalLight(0xffffff, 2.1);
         mainLight.position.setValues(3, 6, 5);
         setup.scene.add(mainLight);
 
-        final fillLight = three.DirectionalLight(0xffffff, 0.9);
+        final fillLight = three.DirectionalLight(0xffffff, 1.0);
         fillLight.position.setValues(-4, 3, 4);
         setup.scene.add(fillLight);
 
-        final backLight = three.DirectionalLight(0xffffff, 0.7);
+        final backLight = three.DirectionalLight(0xffffff, 0.8);
         backLight.position.setValues(0, 3, -5);
         setup.scene.add(backLight);
 
@@ -196,6 +214,11 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
 
         setup.addAnimationEvent((dt) {
           controls.update();
+
+          // Gerakan naik-turun yang sangat halus.
+          _elapsed += dt;
+          _bouquetGroup?.position.y =
+              math.sin(_elapsed * 1.2) * 0.025;
         });
       },
       onSetupComplete: () {
@@ -205,19 +228,16 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
     );
   }
 
-  // =========================================================
-  // REFRESH PREVIEW
-  // =========================================================
-
   void _refreshBouquet() {
     final scene = threeJs?.scene;
+
     if (scene != null) {
       _rebuildBouquet(scene);
     }
   }
 
   // =========================================================
-  // MATERIAL
+  // COMMIT 3 — MATERIAL DAN MODEL BUKET
   // =========================================================
 
   three.MeshStandardMaterial _material(
@@ -225,16 +245,17 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
     double roughness = 0.55,
     double metalness = 0,
   }) {
-    final tieMaterial = three.MeshStandardMaterial();
-    tieMaterial.color = three.Color(0xE7B5C5.toDouble());
-    tieMaterial.roughness = roughness;
-    tieMaterial.metalness = metalness;
-    return tieMaterial;
-  }
+    final material = three.MeshStandardMaterial();
 
-  // =========================================================
-  // MODEL UTAMA BUKET
-  // =========================================================
+    // FIX UTAMA:
+    // Sebelumnya warna selalu dipaksa menjadi pink.
+    // Sekarang material menggunakan warna sesuai parameter.
+    material.color = three.Color(color.toDouble());
+    material.roughness = roughness;
+    material.metalness = metalness;
+
+    return material;
+  }
 
   void _rebuildBouquet(three.Scene scene) {
     if (_bouquetGroup != null) {
@@ -271,7 +292,6 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
     paper.position.setValues(0, -0.67, 0);
     group.add(paper);
 
-    // Lapisan pembungkus kedua.
     final innerMaterial = _material(
       _lightenColor(color),
       roughness: 0.9,
@@ -286,7 +306,7 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
     inner.position.setValues(0, -0.66, 0.015);
     group.add(inner);
 
-    // Lipatan kertas di sisi kiri dan kanan.
+    // Lipatan wrapping.
     for (var i = 0; i < 7; i++) {
       final angle = -math.pi / 2 + (i * math.pi / 6);
 
@@ -306,7 +326,6 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
       group.add(fold);
     }
 
-    // Bagian bawah pembungkus.
     final bottom = three.Mesh(
       three.SphereGeometry(0.13, 20, 16),
       material,
@@ -320,15 +339,9 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
   void _addWrapperDetails(three.Group group) {
     final color = _colorToHex(wrapperColors[wrapper]!);
 
-    final material = _material(
-      _darkenColor(color),
-      roughness: 0.8,
-    );
-
-    // Detail tepi atas pembungkus.
     final rim = three.Mesh(
       three.TorusGeometry(0.76, 0.025, 10, 48),
-      material,
+      _material(_darkenColor(color), roughness: 0.8),
     );
 
     rim.position.setValues(0, 0.18, 0);
@@ -362,7 +375,6 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
         stem.rotation.z = math.sin(angle) * 0.1;
         group.add(stem);
 
-        // Daun kecil pada batang.
         final leaf = three.Mesh(
           three.SphereGeometry(0.12, 12, 10),
           leafMaterial,
@@ -379,7 +391,7 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
   }
 
   // =========================================================
-  // SEMUA BUNGA
+  // MODEL SEMUA BUNGA
   // =========================================================
 
   void _addAllFlowers(three.Group group) {
@@ -404,7 +416,8 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
 
         final x = math.cos(angle) * radius;
         final z = math.sin(angle) * radius * 0.55;
-        final y = 0.42 - ring * 0.035 +
+        final y = 0.42 -
+            ring * 0.035 +
             0.08 * math.sin(angle * 2);
 
         if (entry.key == 'Baby Breath') {
@@ -426,10 +439,6 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
     }
   }
 
-  // =========================================================
-  // MODEL BUNGA BERDASARKAN JENIS
-  // =========================================================
-
   void _addFlower(
     three.Group group,
     String type,
@@ -448,14 +457,19 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
       roughness: 0.55,
     );
 
-    if (type == 'Mawar') {
-      _addRose(flowerGroup, petalMaterial, centerMaterial);
-    } else if (type == 'Tulip') {
-      _addTulip(flowerGroup, petalMaterial, centerMaterial);
-    } else if (type == 'Lily') {
-      _addLily(flowerGroup, petalMaterial, centerMaterial);
-    } else if (type == 'Daisy') {
-      _addDaisy(flowerGroup, petalMaterial, centerMaterial);
+    switch (type) {
+      case 'Mawar':
+        _addRose(flowerGroup, petalMaterial, centerMaterial);
+        break;
+      case 'Tulip':
+        _addTulip(flowerGroup, petalMaterial, centerMaterial);
+        break;
+      case 'Lily':
+        _addLily(flowerGroup, petalMaterial, centerMaterial);
+        break;
+      case 'Daisy':
+        _addDaisy(flowerGroup, petalMaterial, centerMaterial);
+        break;
     }
 
     final scale = 0.92 + (index % 4) * 0.045;
@@ -464,7 +478,10 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
     group.add(flowerGroup);
   }
 
-  // Mawar: kelopak berlapis dan melingkar.
+  // =========================================================
+  // MODEL MAWAR
+  // =========================================================
+
   void _addRose(
     three.Group flower,
     three.MeshStandardMaterial material,
@@ -475,8 +492,8 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
       final radius = 0.045 + layer * 0.075;
 
       for (var i = 0; i < count; i++) {
-        final angle = (2 * math.pi * i / count) +
-            (layer * 0.35);
+        final angle =
+            (2 * math.pi * i / count) + (layer * 0.35);
 
         final petal = three.Mesh(
           three.SphereGeometry(0.105, 18, 14),
@@ -505,7 +522,10 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
     flower.add(center);
   }
 
-  // Tulip: kelopak memanjang dan menguncup.
+  // =========================================================
+  // MODEL TULIP
+  // =========================================================
+
   void _addTulip(
     three.Group flower,
     three.MeshStandardMaterial material,
@@ -539,7 +559,10 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
     flower.add(center);
   }
 
-  // Lily: enam kelopak panjang dan terbuka.
+  // =========================================================
+  // MODEL LILY
+  // =========================================================
+
   void _addLily(
     three.Group flower,
     three.MeshStandardMaterial material,
@@ -572,7 +595,6 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
     center.position.y = 0.04;
     flower.add(center);
 
-    // Detail putik lily.
     final pistilMaterial = _material(0xD9A64B);
 
     for (var i = 0; i < 3; i++) {
@@ -591,7 +613,10 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
     }
   }
 
-  // Daisy: kelopak kecil mengelilingi bagian tengah.
+  // =========================================================
+  // MODEL DAISY
+  // =========================================================
+
   void _addDaisy(
     three.Group flower,
     three.MeshStandardMaterial material,
@@ -625,7 +650,10 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
     flower.add(center);
   }
 
-  // Baby breath: kumpulan bunga kecil berwarna putih.
+  // =========================================================
+  // BABY BREATH
+  // =========================================================
+
   void _addBabyBreath(
     three.Group group,
     double x,
@@ -671,11 +699,12 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
 
     final scale = 0.9 + (index % 3) * 0.08;
     cluster.scale.setValues(scale, scale, scale);
+
     group.add(cluster);
   }
 
   // =========================================================
-  // PITA 3D
+  // COMMIT 4 — PITA DAN AKSESORI 3D
   // =========================================================
 
   void _addRibbon3D(three.Group group) {
@@ -692,7 +721,6 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
       roughness: ribbon == 'Velvet' ? 0.85 : 0.3,
     );
 
-    // Simpul utama.
     final knot = three.Mesh(
       three.SphereGeometry(0.085, 18, 14),
       material,
@@ -702,7 +730,6 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
     knot.position.setValues(0, -0.16, 0.84);
     group.add(knot);
 
-    // Dua lingkaran pita.
     for (var i = 0; i < 2; i++) {
       final loop = three.Mesh(
         three.TorusGeometry(0.15, 0.04, 12, 32),
@@ -720,7 +747,6 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
       group.add(loop);
     }
 
-    // Dua ujung pita.
     for (var i = 0; i < 2; i++) {
       final tail = three.Mesh(
         three.BoxGeometry(0.10, 0.43, 0.025),
@@ -738,29 +764,24 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
     }
   }
 
-  // =========================================================
-  // AKSESORI 3D
-  // =========================================================
-
   void _addAccessory3D(three.Group group) {
-    if (accessory == 'Tanpa Aksesori') return;
-
-    if (accessory == 'Kartu Ucapan') {
-      _addGreetingCard(group);
-    } else if (accessory == 'Boneka Mini') {
-      _addMiniDoll(group);
-    } else if (accessory == 'Lampu LED') {
-      _addLedLights(group);
+    switch (accessory) {
+      case 'Kartu Ucapan':
+        _addGreetingCard(group);
+        break;
+      case 'Boneka Mini':
+        _addMiniDoll(group);
+        break;
+      case 'Lampu LED':
+        _addLedLights(group);
+        break;
     }
   }
 
   void _addGreetingCard(three.Group group) {
-    final cardMaterial = _material(0xFFFFF0E5);
-    final pinkMaterial = _material(0xFFC85E80);
-
     final card = three.Mesh(
       three.BoxGeometry(0.32, 0.25, 0.035),
-      cardMaterial,
+      _material(0xFFFFF0E5),
     );
 
     card.position.setValues(0.49, -0.14, 0.82);
@@ -769,7 +790,7 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
 
     final heart = three.Mesh(
       three.SphereGeometry(0.055, 16, 12),
-      pinkMaterial,
+      _material(0xFFC85E80),
     );
 
     heart.position.setValues(0.49, -0.14, 0.85);
@@ -779,7 +800,6 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
 
   void _addMiniDoll(three.Group group) {
     final bodyMaterial = _material(0xFFE7D1B9);
-    final earMaterial = _material(0xFFE7D1B9);
     final eyeMaterial = _material(0xFF493A3A);
 
     final body = three.Mesh(
@@ -801,7 +821,7 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
     for (var i = 0; i < 2; i++) {
       final ear = three.Mesh(
         three.SphereGeometry(0.04, 12, 10),
-        earMaterial,
+        bodyMaterial,
       );
 
       ear.position.setValues(
@@ -881,8 +901,37 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
   }
 
   // =========================================================
-  // BUILD HALAMAN
+  // COMMIT 5 — ANIMASI HALAMAN DAN BUILD
   // =========================================================
+
+  Widget _animatedSection({
+    required int index,
+    required Widget child,
+  }) {
+    final start = (index * 0.08).clamp(0.0, 0.65);
+
+    return AnimatedBuilder(
+      animation: _pageController,
+      child: child,
+      builder: (context, child) {
+        final progress = Curves.easeOutCubic.transform(
+          ((_pageController.value - start) / (1 - start))
+              .clamp(0.0, 1.0),
+        );
+
+        return Opacity(
+          opacity: progress,
+          child: Transform.translate(
+            offset: Offset(0, 24 * (1 - progress)),
+            child: Transform.scale(
+              scale: 0.97 + (0.03 * progress),
+              child: child,
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -910,6 +959,7 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
               style: TextStyle(
                 color: AppColors.muted,
                 fontSize: 10,
+                letterSpacing: 0.3,
               ),
             ),
           ],
@@ -919,82 +969,86 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
         physics: const BouncingScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
         children: [
-          _buildPreview(),
-          const SizedBox(height: 28),
-
-          _buildSectionHeading(
-            '01',
-            'Pilih Bunga Favorit',
-            'Kombinasikan berbagai bunga untuk buket unikmu.',
+          _animatedSection(
+            index: 0,
+            child: _buildPreview(),
           ),
-          const SizedBox(height: 15),
-          _buildFlowerChoices(),
+          const SizedBox(height: 30),
 
-          const SizedBox(height: 28),
-
-          _buildSectionHeading(
-            '02',
-            'Wrapping Paper',
-            'Pilih warna pembungkus yang paling kamu suka.',
-          ),
-          const SizedBox(height: 15),
-          _buildWrapperChoices(),
-
-          const SizedBox(height: 28),
-
-          _buildSectionHeading(
-            '03',
-            'Pita Buket',
-            'Lengkapi rangkaian dengan pita pilihanmu.',
-          ),
-          const SizedBox(height: 15),
-          _buildRibbonChoices(),
-
-          const SizedBox(height: 28),
-
-          _buildSectionHeading(
-            '04',
-            'Sentuhan Personal',
-            'Tambahkan aksesori untuk membuatnya lebih istimewa.',
-          ),
-          const SizedBox(height: 15),
-          _buildAccessoryChoices(),
-
-          const SizedBox(height: 28),
-          _buildPriceSummary(),
-          const SizedBox(height: 18),
-
-          SizedBox(
-            height: 56,
-            child: FilledButton(
-              onPressed: _showSummary,
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.pinkDark,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(17),
+          _animatedSection(
+            index: 1,
+            child: Column(
+              children: [
+                _buildSectionHeading(
+                  '01',
+                  'Pilih Bunga Favorit',
+                  'Kombinasikan berbagai bunga untuk buket unikmu.',
                 ),
-              ),
-              child: const Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.shopping_bag_outlined, size: 19),
-                  SizedBox(width: 10),
-                  Text(
-                    'Lihat Ringkasan Custom',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  SizedBox(width: 8),
-                  Icon(Icons.arrow_forward_rounded, size: 17),
-                ],
-              ),
+                const SizedBox(height: 15),
+                _buildFlowerChoices(),
+              ],
             ),
           ),
+          const SizedBox(height: 28),
 
+          _animatedSection(
+            index: 2,
+            child: Column(
+              children: [
+                _buildSectionHeading(
+                  '02',
+                  'Wrapping Paper',
+                  'Pilih warna pembungkus yang paling kamu suka.',
+                ),
+                const SizedBox(height: 15),
+                _buildWrapperChoices(),
+              ],
+            ),
+          ),
+          const SizedBox(height: 28),
+
+          _animatedSection(
+            index: 3,
+            child: Column(
+              children: [
+                _buildSectionHeading(
+                  '03',
+                  'Pita Buket',
+                  'Lengkapi rangkaian dengan pita pilihanmu.',
+                ),
+                const SizedBox(height: 15),
+                _buildRibbonChoices(),
+              ],
+            ),
+          ),
+          const SizedBox(height: 28),
+
+          _animatedSection(
+            index: 4,
+            child: Column(
+              children: [
+                _buildSectionHeading(
+                  '04',
+                  'Sentuhan Personal',
+                  'Tambahkan aksesori untuk membuatnya lebih istimewa.',
+                ),
+                const SizedBox(height: 15),
+                _buildAccessoryChoices(),
+              ],
+            ),
+          ),
+          const SizedBox(height: 28),
+
+          _animatedSection(
+            index: 5,
+            child: _buildPriceSummary(),
+          ),
+          const SizedBox(height: 18),
+
+          _animatedSection(
+            index: 6,
+            child: _buildSummaryButton(),
+          ),
           const SizedBox(height: 15),
 
           const Row(
@@ -1020,14 +1074,47 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
     );
   }
 
+  Widget _buildSummaryButton() {
+    return SizedBox(
+      height: 56,
+      child: FilledButton(
+        onPressed: _showSummary,
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColors.pinkDark,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(17),
+          ),
+        ),
+        child: const Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.shopping_bag_outlined, size: 19),
+            SizedBox(width: 10),
+            Text(
+              'Lihat Ringkasan Custom',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            SizedBox(width: 8),
+            Icon(Icons.arrow_forward_rounded, size: 17),
+          ],
+        ),
+      ),
+    );
+  }
+
   // =========================================================
-  // PREVIEW 3D
+  // COMMIT 6 — PREVIEW 3D PREMIUM
   // =========================================================
 
   Widget _buildPreview() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(17),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
@@ -1039,12 +1126,12 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
           ],
         ),
         borderRadius: BorderRadius.circular(27),
-        border: Border.all(color: Colors.white),
+        border: Border.all(color: Colors.white, width: 1.5),
         boxShadow: [
           BoxShadow(
-            color: AppColors.pinkDark.withValues(alpha: 0.06),
-            blurRadius: 22,
-            offset: const Offset(0, 8),
+            color: AppColors.pinkDark.withValues(alpha: 0.08),
+            blurRadius: 25,
+            offset: const Offset(0, 9),
           ),
         ],
       ),
@@ -1054,11 +1141,11 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
             children: [
               Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 11,
+                  horizontal: 12,
                   vertical: 8,
                 ),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: Colors.white.withValues(alpha: 0.9),
                   borderRadius: BorderRadius.circular(30),
                 ),
                 child: const Row(
@@ -1071,26 +1158,32 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
                     ),
                     SizedBox(width: 6),
                     Text(
-                      'YOUR CREATION (3D)',
+                      'YOUR CREATION  ·  3D',
                       style: TextStyle(
                         color: AppColors.pinkDark,
                         fontSize: 9,
                         fontWeight: FontWeight.w800,
-                        letterSpacing: 1.2,
+                        letterSpacing: 1,
                       ),
                     ),
                   ],
                 ),
               ),
               const Spacer(),
-              const Icon(
-                Icons.threed_rotation,
-                color: AppColors.roseGold,
-                size: 23,
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.75),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.threed_rotation_rounded,
+                  color: AppColors.roseGold,
+                  size: 20,
+                ),
               ),
             ],
           ),
-
           const SizedBox(height: 14),
 
           Container(
@@ -1099,19 +1192,60 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
             decoration: BoxDecoration(
               color: const Color(0xFFFFFAFC),
               borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: Colors.white,
+                width: 1.5,
+              ),
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(20),
               child: Stack(
                 children: [
                   if (threeJs != null)
-                    Positioned.fill(child: threeJs!.build()),
+                    Positioned.fill(
+                      child: threeJs!.build(),
+                    ),
+
                   if (is3DLoading)
                     const Center(
                       child: CircularProgressIndicator(
                         color: AppColors.pinkDark,
+                        strokeWidth: 2.5,
                       ),
                     ),
+
+                  Positioned(
+                    top: 12,
+                    right: 12,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.88),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(
+                            Icons.pan_tool_alt_rounded,
+                            size: 12,
+                            color: AppColors.pinkDark,
+                          ),
+                          SizedBox(width: 5),
+                          Text(
+                            '360°',
+                            style: TextStyle(
+                              color: AppColors.text,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -1138,28 +1272,50 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
             ],
           ),
 
-          const SizedBox(height: 16),
+          const SizedBox(height: 17),
 
-          Text(
-            selectedFlowers.isEmpty
-                ? 'Buket pilihanmu'
-                : selectedFlowers.join(' + '),
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: AppColors.text,
-              fontSize: 19,
-              fontWeight: FontWeight.w800,
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 350),
+            transitionBuilder: (child, animation) {
+              return FadeTransition(
+                opacity: animation,
+                child: ScaleTransition(
+                  scale: Tween<double>(
+                    begin: 0.94,
+                    end: 1,
+                  ).animate(animation),
+                  child: child,
+                ),
+              );
+            },
+            child: Text(
+              selectedFlowers.isEmpty
+                  ? 'Buket pilihanmu'
+                  : selectedFlowers.join(' + '),
+              key: ValueKey(selectedFlowers.join()),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AppColors.text,
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ),
 
           const SizedBox(height: 6),
 
-          Text(
-            '$totalQuantity tangkai  •  $wrapper  •  $ribbon',
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: AppColors.muted,
-              fontSize: 11,
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 250),
+            child: Text(
+              '$totalQuantity tangkai  •  $wrapper  •  $ribbon',
+              key: ValueKey(
+                '$totalQuantity-$wrapper-$ribbon',
+              ),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AppColors.muted,
+                fontSize: 11,
+              ),
             ),
           ),
 
@@ -1186,7 +1342,19 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
           const SizedBox(height: 5),
 
           AnimatedSwitcher(
-            duration: const Duration(milliseconds: 250),
+            duration: const Duration(milliseconds: 300),
+            transitionBuilder: (child, animation) {
+              return FadeTransition(
+                opacity: animation,
+                child: SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(0, 0.25),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: child,
+                ),
+              );
+            },
             child: Text(
               formatRupiah(totalPrice),
               key: ValueKey<int>(totalPrice),
@@ -1215,8 +1383,8 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
-          width: 36,
-          height: 36,
+          width: 37,
+          height: 37,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             gradient: const LinearGradient(
@@ -1266,7 +1434,7 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
   }
 
   // =========================================================
-  // PILIHAN BUNGA
+  // COMMIT 7 — PILIHAN BUNGA DAN QUANTITY
   // =========================================================
 
   Widget _buildFlowerChoices() {
@@ -1276,11 +1444,14 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
           width: double.infinity,
           padding: const EdgeInsets.symmetric(
             horizontal: 13,
-            vertical: 11,
+            vertical: 12,
           ),
           decoration: BoxDecoration(
             color: AppColors.pinkLight.withValues(alpha: 0.55),
             borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: AppColors.pinkLight,
+            ),
           ),
           child: Row(
             children: [
@@ -1393,13 +1564,17 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
           ),
           SizedBox(
             width: 25,
-            child: Text(
-              '$count',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: AppColors.text,
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
+              child: Text(
+                '$count',
+                key: ValueKey(count),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: AppColors.text,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
           ),
@@ -1435,10 +1610,6 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
     );
   }
 
-  // =========================================================
-  // JUMLAH BUNGA
-  // =========================================================
-
   void _changeFlowerQuantity(String name, int change) {
     final current = flowerQuantities[name] ?? 0;
 
@@ -1461,6 +1632,7 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
         flower = name;
       } else if (flowerQuantities[name] == 0 && flower == name) {
         final remaining = selectedFlowers;
+
         if (remaining.isNotEmpty) {
           flower = remaining.first;
         }
@@ -1471,7 +1643,7 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
   }
 
   // =========================================================
-  // WRAPPING PAPER
+  // COMMIT 8 — WRAPPING, PITA, DAN AKSESORI
   // =========================================================
 
   Widget _buildWrapperChoices() {
@@ -1504,7 +1676,8 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
               Row(
                 children: [
                   Expanded(
-                    child: Container(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 250),
                       height: 48,
                       decoration: BoxDecoration(
                         color: color,
@@ -1561,10 +1734,6 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
       },
     );
   }
-
-  // =========================================================
-  // PILIHAN PITA
-  // =========================================================
 
   Widget _buildRibbonChoices() {
     return Column(
@@ -1629,10 +1798,6 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
       }).toList(),
     );
   }
-
-  // =========================================================
-  // PILIHAN AKSESORI
-  // =========================================================
 
   Widget _buildAccessoryChoices() {
     return GridView.builder(
@@ -1715,7 +1880,7 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
   }
 
   // =========================================================
-  // KARTU PILIHAN
+  // KARTU PILIHAN DAN ILUSTRASI
   // =========================================================
 
   Widget _buildSelectableCard({
@@ -1726,7 +1891,8 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
         const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
   }) {
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
       decoration: BoxDecoration(
         color: selected
             ? const Color(0xFFFFF6F8)
@@ -1741,9 +1907,9 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
         boxShadow: [
           if (selected)
             BoxShadow(
-              color: AppColors.pinkDark.withValues(alpha: 0.045),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
+              color: AppColors.pinkDark.withValues(alpha: 0.055),
+              blurRadius: 14,
+              offset: const Offset(0, 5),
             ),
         ],
       ),
@@ -1762,16 +1928,13 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
     );
   }
 
-  // =========================================================
-  // ILUSTRASI IKON PILIHAN
-  // =========================================================
-
   Widget _illustrationTile({
     required IconData icon,
     required Color color,
     required bool selected,
   }) {
-    return Container(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
       width: 57,
       height: 57,
       decoration: BoxDecoration(
@@ -1779,13 +1942,13 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            color.withValues(alpha: 0.24),
+            color.withValues(alpha: selected ? 0.32 : 0.24),
             color.withValues(alpha: 0.08),
           ],
         ),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: color.withValues(alpha: 0.2),
+          color: color.withValues(alpha: selected ? 0.4 : 0.2),
         ),
       ),
       child: Stack(
@@ -1811,7 +1974,7 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
   }
 
   // =========================================================
-  // RINGKASAN HARGA
+  // COMMIT 9 — RINGKASAN, DIALOG, DAN PESAN
   // =========================================================
 
   Widget _buildPriceSummary() {
@@ -1958,10 +2121,6 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
     );
   }
 
-  // =========================================================
-  // DIALOG RINGKASAN
-  // =========================================================
-
   void _showSummary() {
     if (totalQuantity < 3) {
       _showMessage('Pilih minimal 3 tangkai bunga untuk buketmu.');
@@ -1987,7 +2146,12 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
                     width: 65,
                     height: 65,
                     decoration: BoxDecoration(
-                      color: AppColors.pinkLight,
+                      gradient: const LinearGradient(
+                        colors: [
+                          Color(0xFFF5DCE5),
+                          Color(0xFFFBEDE8),
+                        ],
+                      ),
                       borderRadius: BorderRadius.circular(21),
                     ),
                     child: const Icon(
@@ -2143,10 +2307,6 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
     );
   }
 
-  // =========================================================
-  // PESAN
-  // =========================================================
-
   void _showMessage(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -2156,6 +2316,9 @@ class _CustomBouquetScreenState extends State<CustomBouquetScreen> {
           behavior: SnackBarBehavior.floating,
           backgroundColor: AppColors.pinkDark,
           duration: const Duration(seconds: 2),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(13),
+          ),
         ),
       );
   }

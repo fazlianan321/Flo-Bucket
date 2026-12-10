@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import '../data/flower_data.dart';
 import '../models/flower_product.dart';
@@ -10,7 +9,14 @@ import 'custom_bouquet_screen.dart';
 import 'product_detail_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  final bool isLoggedIn;
+  final VoidCallback onRequireLogin;
+
+  const HomeScreen({
+    super.key,
+    required this.isLoggedIn,
+    required this.onRequireLogin,
+  });
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -35,6 +41,10 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
+  // =========================================================
+  // COMMIT 1: PREMIUM PAGE TRANSITION
+  // =========================================================
+
   void openDetail(FlowerProduct product) {
     Navigator.push(
       context,
@@ -43,19 +53,26 @@ class _HomeScreenState extends State<HomeScreen> {
         pageBuilder: (_, animation, secondaryAnimation) =>
             ProductDetailScreen(product: product),
         transitionsBuilder: (_, animation, secondaryAnimation, child) {
+          final curved = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+            reverseCurve: Curves.easeInCubic,
+          );
+
           return FadeTransition(
-            opacity: animation,
+            opacity: curved,
             child: SlideTransition(
               position: Tween<Offset>(
-                begin: const Offset(0.04, 0),
+                begin: const Offset(0.035, 0.025),
                 end: Offset.zero,
-              ).animate(
-                CurvedAnimation(
-                  parent: animation,
-                  curve: Curves.easeOutCubic,
-                ),
+              ).animate(curved),
+              child: ScaleTransition(
+                scale: Tween<double>(
+                  begin: 0.975,
+                  end: 1,
+                ).animate(curved),
+                child: child,
               ),
-              child: child,
             ),
           );
         },
@@ -71,19 +88,26 @@ class _HomeScreenState extends State<HomeScreen> {
         pageBuilder: (_, animation, secondaryAnimation) =>
             const CustomBouquetScreen(),
         transitionsBuilder: (_, animation, secondaryAnimation, child) {
+          final curved = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutQuart,
+            reverseCurve: Curves.easeInCubic,
+          );
+
           return FadeTransition(
-            opacity: animation,
+            opacity: curved,
             child: SlideTransition(
               position: Tween<Offset>(
-                begin: const Offset(0, 0.05),
+                begin: const Offset(0, 0.045),
                 end: Offset.zero,
-              ).animate(
-                CurvedAnimation(
-                  parent: animation,
-                  curve: Curves.easeOutCubic,
-                ),
+              ).animate(curved),
+              child: ScaleTransition(
+                scale: Tween<double>(
+                  begin: 0.965,
+                  end: 1,
+                ).animate(curved),
+                child: child,
               ),
-              child: child,
             ),
           );
         },
@@ -91,7 +115,16 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  // =========================================================
+  // COMMIT 2: CART WITH LOGIN VALIDATION
+  // =========================================================
+
   void addToCart(FlowerProduct product) {
+    if (!widget.isLoggedIn) {
+      widget.onRequireLogin();
+      return;
+    }
+
     CartService.instance.addProduct(product);
 
     ScaffoldMessenger.of(context)
@@ -127,6 +160,10 @@ class _HomeScreenState extends State<HomeScreen> {
       );
   }
 
+  // =========================================================
+  // COMMIT 3: LUXURY SECTION ENTRANCE ANIMATION
+  // =========================================================
+
   Widget _fadeSlide({
     required Widget child,
     required int index,
@@ -134,20 +171,33 @@ class _HomeScreenState extends State<HomeScreen> {
     return TweenAnimationBuilder<double>(
       key: ValueKey('home-section-$index'),
       tween: Tween<double>(begin: 0, end: 1),
-      duration: Duration(milliseconds: 500 + (index * 100)),
-      curve: Curves.easeOutCubic,
+      duration: Duration(milliseconds: 620 + (index * 115)),
+      curve: Curves.easeOutQuart,
       builder: (context, value, child) {
+        final eased = Curves.easeOutCubic.transform(value);
+
         return Opacity(
-          opacity: value,
+          opacity: eased,
           child: Transform.translate(
-            offset: Offset(0, 18 * (1 - value)),
-            child: child,
+            offset: Offset(0, 25 * (1 - eased)),
+            child: Transform.scale(
+              scale: 0.975 + (0.025 * eased),
+              alignment: Alignment.topCenter,
+              child: Transform.rotate(
+                angle: (1 - eased) * -0.006,
+                child: child,
+              ),
+            ),
           ),
         );
       },
       child: child,
     );
   }
+
+  // =========================================================
+  // COMMIT 4: SECTION TITLE
+  // =========================================================
 
   Widget _sectionTitle({
     required String title,
@@ -191,6 +241,10 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
+
+  // =========================================================
+  // COMMIT 5: PREMIUM HEADER
+  // =========================================================
 
   Widget _buildHeader() {
     return Container(
@@ -278,7 +332,9 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
           ),
+
           const SizedBox(height: 27),
+
           const Text(
             'A little beauty,',
             style: TextStyle(
@@ -290,7 +346,9 @@ class _HomeScreenState extends State<HomeScreen> {
               letterSpacing: -0.8,
             ),
           ),
+
           const SizedBox(height: 2),
+
           const Text(
             'for every moment.',
             style: TextStyle(
@@ -301,7 +359,9 @@ class _HomeScreenState extends State<HomeScreen> {
               letterSpacing: -1,
             ),
           ),
+
           const SizedBox(height: 10),
+
           const Text(
             'Temukan rangkaian bunga spesial untuk orang tersayang.',
             style: TextStyle(
@@ -310,7 +370,9 @@ class _HomeScreenState extends State<HomeScreen> {
               height: 1.6,
             ),
           ),
+
           const SizedBox(height: 22),
+
           Container(
             decoration: BoxDecoration(
               color: Colors.white,
@@ -380,6 +442,10 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  // =========================================================
+  // COMMIT 6: CUSTOM BOUQUET ANIMATED BANNER
+  // =========================================================
+
   Widget _buildCustomBouquetBanner() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -436,6 +502,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                   ),
+
                   Positioned(
                     right: 20,
                     bottom: 13,
@@ -445,6 +512,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       color: Colors.white.withOpacity(0.13),
                     ),
                   ),
+
                   Padding(
                     padding: const EdgeInsets.all(22),
                     child: Row(
@@ -486,7 +554,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ],
                                 ),
                               ),
+
                               const SizedBox(height: 15),
+
                               const Text(
                                 'Your Flower,',
                                 style: TextStyle(
@@ -497,6 +567,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   height: 1.25,
                                 ),
                               ),
+
                               const Text(
                                 'Your Story.',
                                 style: TextStyle(
@@ -507,7 +578,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                   letterSpacing: -0.6,
                                 ),
                               ),
+
                               const SizedBox(height: 9),
+
                               Text(
                                 'Racik buket spesial sesuai seleramu.',
                                 style: TextStyle(
@@ -516,7 +589,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                   height: 1.6,
                                 ),
                               ),
+
                               const SizedBox(height: 18),
+
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 15,
@@ -549,7 +624,9 @@ class _HomeScreenState extends State<HomeScreen> {
                             ],
                           ),
                         ),
+
                         const SizedBox(width: 8),
+
                         const Icon(
                           Icons.card_giftcard_rounded,
                           size: 57,
@@ -567,6 +644,10 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  // =========================================================
+  // COMMIT 7: ANIMATED CATEGORY FILTER
+  // =========================================================
+
   Widget _buildCategories() {
     return SizedBox(
       height: 45,
@@ -579,48 +660,56 @@ class _HomeScreenState extends State<HomeScreen> {
           final item = categories[index];
           final selected = category == item;
 
-          return AnimatedContainer(
-            duration: const Duration(milliseconds: 250),
-            curve: Curves.easeOutCubic,
-            decoration: BoxDecoration(
-              color: selected ? AppColors.pinkDark : Colors.white,
-              borderRadius: BorderRadius.circular(15),
-              border: Border.all(
-                color: selected
-                    ? AppColors.pinkDark
-                    : AppColors.divider,
-              ),
-              boxShadow: selected
-                  ? [
-                      BoxShadow(
-                        color: AppColors.pinkDark.withOpacity(0.14),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      ),
-                    ]
-                  : [],
-            ),
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
+          return AnimatedScale(
+            scale: selected ? 1.035 : 1,
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOutBack,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 320),
+              curve: Curves.easeOutCubic,
+              decoration: BoxDecoration(
+                color: selected ? AppColors.pinkDark : Colors.white,
                 borderRadius: BorderRadius.circular(15),
-                onTap: () {
-                  setState(() {
-                    category = item;
-                  });
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 17),
-                  child: Center(
-                    child: AnimatedDefaultTextStyle(
-                      duration: const Duration(milliseconds: 200),
-                      style: TextStyle(
-                        color: selected ? Colors.white : AppColors.muted,
-                        fontSize: 12,
-                        fontWeight:
-                            selected ? FontWeight.w700 : FontWeight.w500,
+                border: Border.all(
+                  color: selected
+                      ? AppColors.pinkDark
+                      : AppColors.divider,
+                ),
+                boxShadow: selected
+                    ? [
+                        BoxShadow(
+                          color: AppColors.pinkDark.withOpacity(0.14),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ]
+                    : [],
+              ),
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(15),
+                  onTap: () {
+                    setState(() {
+                      category = item;
+                    });
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 17),
+                    child: Center(
+                      child: AnimatedDefaultTextStyle(
+                        duration: const Duration(milliseconds: 200),
+                        style: TextStyle(
+                          color: selected
+                              ? Colors.white
+                              : AppColors.muted,
+                          fontSize: 12,
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                        child: Text(item),
                       ),
-                      child: Text(item),
                     ),
                   ),
                 ),
@@ -632,6 +721,10 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  // =========================================================
+  // COMMIT 8: ANIMATED EMPTY STATE
+  // =========================================================
+
   Widget _buildEmptyState() {
     return SliverToBoxAdapter(
       child: Padding(
@@ -639,20 +732,33 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Center(
           child: Column(
             children: [
-              Container(
-                width: 85,
-                height: 85,
-                decoration: const BoxDecoration(
-                  color: AppColors.pinkLight,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.local_florist_outlined,
-                  size: 40,
-                  color: AppColors.pinkDark,
+              TweenAnimationBuilder<double>(
+                tween: Tween<double>(begin: 0.75, end: 1),
+                duration: const Duration(milliseconds: 650),
+                curve: Curves.easeOutBack,
+                builder: (context, scale, child) {
+                  return Transform.scale(
+                    scale: scale,
+                    child: child,
+                  );
+                },
+                child: Container(
+                  width: 85,
+                  height: 85,
+                  decoration: const BoxDecoration(
+                    color: AppColors.pinkLight,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.local_florist_outlined,
+                    size: 40,
+                    color: AppColors.pinkDark,
+                  ),
                 ),
               ),
+
               const SizedBox(height: 18),
+
               const Text(
                 'Belum ada bunga yang cocok',
                 textAlign: TextAlign.center,
@@ -662,7 +768,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   color: AppColors.text,
                 ),
               ),
+
               const SizedBox(height: 8),
+
               const Text(
                 'Coba kata kunci atau kategori lainnya.',
                 textAlign: TextAlign.center,
@@ -672,7 +780,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   height: 1.6,
                 ),
               ),
+
               const SizedBox(height: 18),
+
               OutlinedButton.icon(
                 onPressed: () {
                   searchController.clear();
@@ -690,172 +800,195 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  // =========================================================
+  // COMMIT 9: HOME SCREEN WITH STAGGERED PRODUCT ANIMATION
+  // =========================================================
+
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<FlowerProduct>>(
       stream: ProductService.instance.watchActiveProducts(),
       builder: (context, productSnapshot) {
         final products = productSnapshot.data ?? flowerProducts;
+
         final filteredProducts = products.where((product) {
           final matchesCategory =
               category == 'All' || product.category == category;
+
           final matchesSearch = product.name
               .toLowerCase()
               .contains(searchController.text.trim().toLowerCase());
+
           return matchesCategory && matchesSearch;
         }).toList();
 
         return CustomScrollView(
-      physics: const BouncingScrollPhysics(),
-      slivers: [
-        SliverToBoxAdapter(
-          child: _fadeSlide(
-            index: 0,
-            child: _buildHeader(),
-          ),
-        ),
+          physics: const BouncingScrollPhysics(),
+          slivers: [
+            SliverToBoxAdapter(
+              child: _fadeSlide(
+                index: 0,
+                child: _buildHeader(),
+              ),
+            ),
 
-        SliverToBoxAdapter(
-          child: _fadeSlide(
-            index: 1,
-            child: _sectionTitle(
-              title: 'Made with love',
-              subtitle: 'Buket personal untuk momen istimewa.',
-              trailing: TextButton(
-                onPressed: openCustomBouquet,
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.pinkDark,
-                ),
-                child: const Text(
-                  'Custom',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
+            SliverToBoxAdapter(
+              child: _fadeSlide(
+                index: 1,
+                child: _sectionTitle(
+                  title: 'Made with love',
+                  subtitle: 'Buket personal untuk momen istimewa.',
+                  trailing: TextButton(
+                    onPressed: openCustomBouquet,
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.pinkDark,
+                    ),
+                    child: const Text(
+                      'Custom',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-        ),
 
-        SliverToBoxAdapter(
-          child: _fadeSlide(
-            index: 2,
-            child: _buildCustomBouquetBanner(),
-          ),
-        ),
-
-        SliverToBoxAdapter(
-          child: _fadeSlide(
-            index: 3,
-            child: _sectionTitle(
-              title: 'Discover Flowers',
-              subtitle: 'Temukan bunga favoritmu hari ini.',
+            SliverToBoxAdapter(
+              child: _fadeSlide(
+                index: 2,
+                child: _buildCustomBouquetBanner(),
+              ),
             ),
-          ),
-        ),
 
-        SliverToBoxAdapter(
-          child: _fadeSlide(
-            index: 4,
-            child: _buildCategories(),
-          ),
-        ),
-
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 23, 22, 12),
-            child: Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Pilihan untukmu',
-                    style: TextStyle(
-                      color: AppColors.text,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.3,
-                    ),
-                  ),
+            SliverToBoxAdapter(
+              child: _fadeSlide(
+                index: 3,
+                child: _sectionTitle(
+                  title: 'Discover Flowers',
+                  subtitle: 'Temukan bunga favoritmu hari ini.',
                 ),
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 250),
-                  child: Text(
-                    '${filteredProducts.length} produk',
-                    key: ValueKey(filteredProducts.length),
-                    style: const TextStyle(
-                      color: AppColors.muted,
-                      fontSize: 11,
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
-        ),
 
-        if (filteredProducts.isEmpty)
-          _buildEmptyState()
-        else
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 22),
-            sliver: SliverGrid(
-              delegate: SliverChildBuilderDelegate(
-                (context, index) {
-                  final product = filteredProducts[index];
+            SliverToBoxAdapter(
+              child: _fadeSlide(
+                index: 4,
+                child: _buildCategories(),
+              ),
+            ),
 
-                  return TweenAnimationBuilder<double>(
-                    key: ValueKey(
-                      '${category}_${searchController.text}_${product.id}',
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(22, 23, 22, 12),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Pilihan untukmu',
+                        style: TextStyle(
+                          color: AppColors.text,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
                     ),
-                    tween: Tween<double>(
-                      begin: 0,
-                      end: 1,
+
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 420),
+                      switchInCurve: Curves.easeOutBack,
+                      switchOutCurve: Curves.easeInCubic,
+                      child: Text(
+                        '${filteredProducts.length} produk',
+                        key: ValueKey(filteredProducts.length),
+                        style: const TextStyle(
+                          color: AppColors.muted,
+                          fontSize: 11,
+                        ),
+                      ),
                     ),
-                    duration: Duration(
-                      milliseconds: 350 + (index.clamp(0, 5) * 90),
-                    ),
-                    curve: Curves.easeOutCubic,
-                    builder: (context, value, child) {
-                      return Opacity(
-                        opacity: value,
-                        child: Transform.translate(
-                          offset: Offset(0, 18 * (1 - value)),
-                          child: child,
+                  ],
+                ),
+              ),
+            ),
+
+            if (filteredProducts.isEmpty)
+              _buildEmptyState()
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 22),
+                sliver: SliverGrid(
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) {
+                      final product = filteredProducts[index];
+
+                      return TweenAnimationBuilder<double>(
+                        key: ValueKey(
+                          '${category}_${searchController.text}_${product.id}',
+                        ),
+                        tween: Tween<double>(
+                          begin: 0,
+                          end: 1,
+                        ),
+                        duration: Duration(
+                          milliseconds: 350 + (index.clamp(0, 5) * 90),
+                        ),
+                        curve: Curves.easeOutCubic,
+                        builder: (context, value, child) {
+                          final eased =
+                              Curves.easeOutCubic.transform(value);
+
+                          return Opacity(
+                            opacity: eased,
+                            child: Transform.translate(
+                              offset: Offset(
+                                0,
+                                24 * (1 - eased),
+                              ),
+                              child: Transform.scale(
+                                scale: 0.94 + (0.06 * eased),
+                                child: Transform.rotate(
+                                  angle: (1 - eased) *
+                                      (index.isEven ? -0.012 : 0.012),
+                                  child: child,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                        child: ProductCard(
+                          product: product,
+                          isFavorite: favorites.contains(product.id),
+                          onTap: () => openDetail(product),
+                          onFavorite: () {
+                            setState(() {
+                              if (!favorites.add(product.id)) {
+                                favorites.remove(product.id);
+                              }
+                            });
+                          },
+                          onAddToCart: () => addToCart(product),
                         ),
                       );
                     },
-                    child: ProductCard(
-                      product: product,
-                      isFavorite: favorites.contains(product.id),
-                      onTap: () => openDetail(product),
-                      onFavorite: () {
-                        setState(() {
-                          if (!favorites.add(product.id)) {
-                            favorites.remove(product.id);
-                          }
-                        });
-                      },
-                      onAddToCart: () => addToCart(product),
-                    ),
-                  );
-                },
-                childCount: filteredProducts.length,
+                    childCount: filteredProducts.length,
+                  ),
+                  gridDelegate:
+                      const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 260,
+                    mainAxisExtent: 310,
+                    mainAxisSpacing: 17,
+                    crossAxisSpacing: 15,
+                  ),
+                ),
               ),
-              gridDelegate:
-                  const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 260,
-                mainAxisExtent: 310,
-                mainAxisSpacing: 17,
-                crossAxisSpacing: 15,
-              ),
-            ),
-          ),
 
-        const SliverToBoxAdapter(
-          child: SizedBox(height: 24),
-        ),
-      ],
+            const SliverToBoxAdapter(
+              child: SizedBox(height: 24),
+            ),
+          ],
         );
       },
     );

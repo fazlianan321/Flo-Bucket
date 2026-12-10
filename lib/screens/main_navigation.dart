@@ -24,7 +24,8 @@ class MainNavigation extends StatefulWidget {
   State<MainNavigation> createState() => _MainNavigationState();
 }
 
-class _MainNavigationState extends State<MainNavigation> {
+class _MainNavigationState extends State<MainNavigation>
+    with SingleTickerProviderStateMixin {
   int selectedIndex = 0;
 
   bool isLoggedIn = false;
@@ -34,17 +35,53 @@ class _MainNavigationState extends State<MainNavigation> {
   String customerName = '';
   String customerEmail = '';
 
-  final List<Widget> _pages = const [
-    HomeScreen(),
-    ExploreScreen(),
-    CartScreen(),
-    OrdersScreen(),
-    ProfileScreen(),
-  ];
+  // Controller animasi perpindahan halaman.
+  late final AnimationController _pageController;
+
+  late final Animation<double> _fadeAnimation;
+
+  late final Animation<double> _slideAnimation;
+
+  List<Widget> get _pages => [
+        HomeScreen(
+          isLoggedIn: isLoggedIn,
+          onRequireLogin: () => _openLogin(targetIndex: 0),
+        ),
+        ExploreScreen(
+          isLoggedIn: isLoggedIn,
+          onRequireLogin: () => _openLogin(targetIndex: 1),
+        ),
+        const CartScreen(),
+        const OrdersScreen(),
+        const ProfileScreen(),
+      ];
 
   @override
   void initState() {
     super.initState();
+
+    _pageController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 420),
+    );
+
+    _fadeAnimation = CurvedAnimation(
+      parent: _pageController,
+      curve: Curves.easeOutCubic,
+    );
+
+    _slideAnimation = Tween<double>(
+      begin: 22,
+      end: 0,
+    ).animate(
+      CurvedAnimation(
+        parent: _pageController,
+        curve: Curves.easeOutCubic,
+      ),
+    );
+
+    // Animasi pertama langsung tampil normal.
+    _pageController.value = 1;
 
     if (widget.startWithLogin) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -53,6 +90,23 @@ class _MainNavigationState extends State<MainNavigation> {
         }
       });
     }
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  // Menjalankan animasi ketika berpindah tab.
+  void _changePage(int index) {
+    if (selectedIndex == index) return;
+
+    setState(() {
+      selectedIndex = index;
+    });
+
+    _pageController.forward(from: 0);
   }
 
   bool _requiresLogin(int index) {
@@ -67,9 +121,7 @@ class _MainNavigationState extends State<MainNavigation> {
       return;
     }
 
-    setState(() {
-      selectedIndex = index;
-    });
+    _changePage(index);
   }
 
   Future<void> _openLogin({
@@ -96,7 +148,6 @@ class _MainNavigationState extends State<MainNavigation> {
             onLogin: (admin) {
               if (!mounted) return;
 
-              // Tutup halaman login setelah autentikasi berhasil.
               Navigator.of(context).pop();
 
               if (admin) {
@@ -105,8 +156,9 @@ class _MainNavigationState extends State<MainNavigation> {
                 setState(() {
                   isLoggedIn = true;
                   isAdmin = false;
-                  selectedIndex = targetIndex;
                 });
+
+                _changePage(targetIndex);
               }
             },
           ),
@@ -140,12 +192,10 @@ class _MainNavigationState extends State<MainNavigation> {
 
   // LOGOUT ADMIN
   Future<void> _logoutAdmin() async {
-    // Akhiri sesi Firebase terlebih dahulu.
     await FirebaseAuth.instance.signOut();
 
     if (!mounted) return;
 
-    // Kembali dari dashboard admin.
     Navigator.of(context).pop();
 
     setState(() {
@@ -156,7 +206,6 @@ class _MainNavigationState extends State<MainNavigation> {
       customerEmail = '';
     });
 
-    // Langsung tampilkan halaman login kembali.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _openLogin(targetIndex: 0);
@@ -164,28 +213,48 @@ class _MainNavigationState extends State<MainNavigation> {
     });
   }
 
-  void _logoutCustomer() {
+  // LOGOUT CUSTOMER
+  Future<void> _logoutCustomer() async {
+    await FirebaseAuth.instance.signOut();
+
     if (!mounted) return;
 
     setState(() {
       isLoggedIn = false;
       isAdmin = false;
-      selectedIndex = 0;
       customerName = '';
       customerEmail = '';
     });
+
+    _changePage(0);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
+
       body: SafeArea(
-        child: IndexedStack(
-          index: selectedIndex,
-          children: _pages,
+        child: AnimatedBuilder(
+          animation: _pageController,
+          builder: (context, child) {
+            return Opacity(
+              opacity: _fadeAnimation.value,
+              child: Transform.translate(
+                offset: Offset(
+                  0,
+                  _slideAnimation.value,
+                ),
+                child: IndexedStack(
+                  index: selectedIndex,
+                  children: _pages,
+                ),
+              ),
+            );
+          },
         ),
       ),
+
       bottomNavigationBar: NavigationBar(
         selectedIndex: selectedIndex,
         onDestinationSelected: _onDestinationSelected,
@@ -194,6 +263,7 @@ class _MainNavigationState extends State<MainNavigation> {
         elevation: 0,
         height: 68,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.home_outlined),
