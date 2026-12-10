@@ -15,6 +15,10 @@ class CheckoutScreen extends StatefulWidget {
 }
 
 class _CheckoutScreenState extends State<CheckoutScreen> {
+  static const String _storeAddress =
+      'Jl. Turi Raya, Tj. Senang, Kec. Tj. Senang, '
+      'Kota Bandar Lampung, Lampung 35135';
+
   final _formKey = GlobalKey<FormState>();
 
   final _nameController = TextEditingController();
@@ -26,7 +30,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   bool _isSubmitting = false;
   bool _saveAddress = true;
 
+  // Pilihan awal: Delivery.
+  String _deliveryMethod = 'delivery';
+
   String? _errorMessage;
+
+  bool get _isPickup => _deliveryMethod == 'pickup';
 
   @override
   void initState() {
@@ -89,8 +98,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
     try {
       final db = FirebaseFirestore.instance;
-
       final orderRef = db.collection('orders').doc();
+
+      final customerName = _nameController.text.trim();
+      final customerPhone = _phoneController.text.trim();
+
+      final deliveryAddress =
+          _isPickup ? _storeAddress : _addressController.text.trim();
+
+      final deliveryMethod = _deliveryMethod;
+      final shippingCost = 0;
 
       await db.runTransaction((transaction) async {
         final productRefs = cart.items.map((item) {
@@ -100,9 +117,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           return db.collection('products').doc(documentId);
         }).toList();
 
-        final productSnapshots = <DocumentSnapshot<Map<String, dynamic>>>[];
+        final productSnapshots =
+            <DocumentSnapshot<Map<String, dynamic>>>[];
 
-        // Baca seluruh produk terlebih dahulu sebelum menulis pesanan.
+        // Baca semua produk sebelum melakukan penulisan.
         for (final ref in productRefs) {
           productSnapshots.add(await transaction.get(ref));
         }
@@ -121,6 +139,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           }
 
           final productData = snapshot.data()!;
+
           final isActive = productData['isActive'] as bool? ?? true;
           final stock = (productData['stock'] as num?)?.toInt() ?? 0;
           final currentPrice =
@@ -147,8 +166,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           subtotal += itemTotal;
 
           orderItems.add({
-            'productId': snapshot.id,
-            'name': productData['name']?.toString() ?? item.product.name,
+            // ID numerik untuk validasi produk di backend.
+            'productId':
+                (productData['id'] as num?)?.toInt() ??
+                    item.product.id,
+            'productDocumentId': snapshot.id,
+            'name': productData['name']?.toString() ??
+                item.product.name,
             'image': productData['image']?.toString() ?? '',
             'category': productData['category']?.toString() ?? '',
             'price': currentPrice,
@@ -157,34 +181,68 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           });
         }
 
+        final total = subtotal + shippingCost;
+
         transaction.set(orderRef, {
           'userId': user.uid,
           'orderNumber': orderRef.id,
-          'customerName': _nameController.text.trim(),
+
+          'customerName': customerName,
           'customerEmail': user.email ?? '',
-          'phone': _phoneController.text.trim(),
-          'address': _addressController.text.trim(),
+          'phone': customerPhone,
           'note': _noteController.text.trim(),
+
+          // Metode penerimaan pesanan.
+          'deliveryMethod': deliveryMethod,
+
+          // Alamat yang digunakan untuk pesanan.
+          'address': deliveryAddress,
+
+          // Alamat toko hanya untuk Pick Up.
+          'pickupAddress': _isPickup ? _storeAddress : null,
+
+          // Alamat tujuan hanya untuk Delivery.
+          'deliveryAddress': _isPickup
+              ? null
+              : deliveryAddress,
+
           'items': orderItems,
           'subtotal': subtotal,
-          'shippingCost': 0,
-          'total': subtotal,
+          'shippingCost': shippingCost,
+          'total': total,
+
           'orderStatus': 'pending',
           'paymentStatus': 'pending',
           'paymentMethod': null,
           'paymentGateway': null,
+
           'createdAt': FieldValue.serverTimestamp(),
           'updatedAt': FieldValue.serverTimestamp(),
         });
       });
 
+      // Simpan profil pelanggan tanpa membuat pesanan gagal
+      // jika proses penyimpanan profil mengalami kendala.
       if (_saveAddress) {
-        await db.collection('users').doc(user.uid).update({
-          'name': _nameController.text.trim(),
-          'phone': _phoneController.text.trim(),
-          'address': _addressController.text.trim(),
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
+        try {
+          final profileData = <String, dynamic>{
+            'name': customerName,
+            'phone': customerPhone,
+            'updatedAt': FieldValue.serverTimestamp(),
+          };
+
+          // Jangan mengganti alamat profil dengan alamat toko.
+          if (!_isPickup) {
+            profileData['address'] = deliveryAddress;
+          }
+
+          await db
+              .collection('users')
+              .doc(user.uid)
+              .set(profileData, SetOptions(merge: true));
+        } catch (_) {
+          // Pesanan sudah berhasil dibuat.
+        }
       }
 
       cart.clear();
@@ -196,6 +254,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         MaterialPageRoute(
           builder: (_) => _OrderCreatedScreen(
             orderId: orderRef.id,
+            deliveryMethod: deliveryMethod,
           ),
         ),
       );
@@ -263,7 +322,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     child: Text(
                       _errorMessage!,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(color: AppColors.text),
+                      style: const TextStyle(
+                        color: AppColors.text,
+                      ),
                     ),
                   ),
                 )
@@ -272,7 +333,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   builder: (context, _) {
                     if (cart.isEmpty) {
                       return const Center(
-                        child: Text('Keranjang kamu masih kosong.'),
+                        child: Text(
+                          'Keranjang kamu masih kosong.',
+                        ),
                       );
                     }
 
@@ -290,10 +353,78 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                   padding: const EdgeInsets.all(20),
                                   children: [
                                     _sectionTitle(
-                                      'Informasi Penerima',
-                                      'Pastikan data pengiriman sudah benar.',
+                                      'Metode Penerimaan',
+                                      'Pilih cara menerima pesananmu.',
+                                    ),
+                                    const SizedBox(height: 15),
+
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: _methodCard(
+                                            method: 'pickup',
+                                            title: 'Pick Up',
+                                            subtitle:
+                                                'Ambil langsung di toko',
+                                            icon: Icons.storefront_rounded,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: _methodCard(
+                                            method: 'delivery',
+                                            title: 'Delivery',
+                                            subtitle:
+                                                'Antar ke alamatmu',
+                                            icon: Icons.local_shipping_rounded,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+
+                                    const SizedBox(height: 25),
+
+                                    if (_isPickup) ...[
+                                      _sectionTitle(
+                                        'Lokasi Pengambilan',
+                                        'Silakan ambil pesanan langsung '
+                                            'di toko Flo Bucket.',
+                                      ),
+                                      const SizedBox(height: 14),
+                                      _pickupLocationCard(),
+                                    ] else ...[
+                                      _sectionTitle(
+                                        'Informasi Penerima',
+                                        'Pastikan data pengiriman '
+                                            'sudah benar.',
+                                      ),
+                                      const SizedBox(height: 18),
+                                      _inputField(
+                                        controller: _addressController,
+                                        label: 'Alamat Lengkap',
+                                        hint:
+                                            'Jalan, nomor rumah, kecamatan, kota...',
+                                        icon:
+                                            Icons.location_on_outlined,
+                                        maxLines: 3,
+                                        validator: (value) {
+                                          if (value == null ||
+                                              value.trim().length < 10) {
+                                            return 'Masukkan alamat lengkap.';
+                                          }
+                                          return null;
+                                        },
+                                      ),
+                                    ],
+
+                                    const SizedBox(height: 22),
+
+                                    _sectionTitle(
+                                      'Kontak Pelanggan',
+                                      'Informasi untuk konfirmasi pesanan.',
                                     ),
                                     const SizedBox(height: 18),
+
                                     _inputField(
                                       controller: _nameController,
                                       label: 'Nama Penerima',
@@ -308,6 +439,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                       },
                                     ),
                                     const SizedBox(height: 15),
+
                                     _inputField(
                                       controller: _phoneController,
                                       label: 'Nomor Telepon',
@@ -315,38 +447,31 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                       icon: Icons.phone_outlined,
                                       keyboardType: TextInputType.phone,
                                       validator: (value) {
-                                        final phone = value?.trim() ?? '';
+                                        final phone =
+                                            value?.trim() ?? '';
+
                                         if (phone.length < 9 ||
                                             phone.length > 15) {
                                           return 'Masukkan nomor telepon yang valid.';
                                         }
+
                                         return null;
                                       },
                                     ),
+
                                     const SizedBox(height: 15),
-                                    _inputField(
-                                      controller: _addressController,
-                                      label: 'Alamat Lengkap',
-                                      hint: 'Jalan, nomor rumah, kecamatan, kota...',
-                                      icon: Icons.location_on_outlined,
-                                      maxLines: 3,
-                                      validator: (value) {
-                                        if (value == null ||
-                                            value.trim().length < 10) {
-                                          return 'Masukkan alamat lengkap.';
-                                        }
-                                        return null;
-                                      },
-                                    ),
-                                    const SizedBox(height: 15),
+
                                     _inputField(
                                       controller: _noteController,
                                       label: 'Catatan Pesanan',
-                                      hint: 'Catatan tambahan (opsional)',
+                                      hint:
+                                          'Catatan tambahan (opsional)',
                                       icon: Icons.edit_note_rounded,
                                       maxLines: 2,
                                     ),
+
                                     const SizedBox(height: 12),
+
                                     CheckboxListTile(
                                       value: _saveAddress,
                                       onChanged: (value) {
@@ -366,16 +491,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                       controlAffinity:
                                           ListTileControlAffinity.leading,
                                     ),
+
                                     const SizedBox(height: 25),
+
                                     _sectionTitle(
                                       'Ringkasan Pesanan',
                                       '${cart.itemCount} item dalam keranjang',
                                     ),
                                     const SizedBox(height: 14),
+
                                     ...cart.items.map((item) {
                                       return Container(
-                                        margin:
-                                            const EdgeInsets.only(bottom: 10),
+                                        margin: const EdgeInsets.only(
+                                          bottom: 10,
+                                        ),
                                         padding: const EdgeInsets.all(13),
                                         decoration: BoxDecoration(
                                           color: Colors.white,
@@ -441,6 +570,218 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
+  Widget _methodCard({
+    required String method,
+    required String title,
+    required String subtitle,
+    required IconData icon,
+  }) {
+    final selected = _deliveryMethod == method;
+
+    return InkWell(
+      onTap: _isSubmitting
+          ? null
+          : () {
+              setState(() {
+                _deliveryMethod = method;
+              });
+            },
+      borderRadius: BorderRadius.circular(18),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.pinkLight : Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: selected
+                ? AppColors.pinkDark
+                : AppColors.divider,
+            width: selected ? 1.5 : 1,
+          ),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: AppColors.pinkDark.withValues(alpha: 0.07),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : [],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  icon,
+                  color: selected
+                      ? AppColors.pinkDark
+                      : AppColors.roseGold,
+                  size: 25,
+                ),
+                const Spacer(),
+                Icon(
+                  selected
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_off_rounded,
+                  color: selected
+                      ? AppColors.pinkDark
+                      : AppColors.textLight,
+                  size: 20,
+                ),
+              ],
+            ),
+            const SizedBox(height: 13),
+            Text(
+              title,
+              style: const TextStyle(
+                color: AppColors.text,
+                fontWeight: FontWeight.w800,
+                fontSize: 14,
+              ),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              subtitle,
+              style: const TextStyle(
+                color: AppColors.muted,
+                fontSize: 10,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 9),
+            Text(
+              'Gratis',
+              style: TextStyle(
+                color: selected
+                    ? AppColors.pinkDark
+                    : AppColors.green,
+                fontWeight: FontWeight.w800,
+                fontSize: 11,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _pickupLocationCard() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(17),
+        border: Border.all(color: AppColors.divider),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: AppColors.pinkLight,
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                child: const Icon(
+                  Icons.storefront_rounded,
+                  color: AppColors.pinkDark,
+                ),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Flo Bucket Store',
+                      style: TextStyle(
+                        color: AppColors.text,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                      ),
+                    ),
+                    SizedBox(height: 3),
+                    Text(
+                      'Lokasi pengambilan pesanan',
+                      style: TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.check_circle_rounded,
+                color: AppColors.green,
+              ),
+            ],
+          ),
+          const SizedBox(height: 15),
+          const Divider(color: AppColors.divider),
+          const SizedBox(height: 10),
+          const Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.location_on_outlined,
+                color: AppColors.roseGold,
+                size: 20,
+              ),
+              SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  _storeAddress,
+                  style: TextStyle(
+                    color: AppColors.text,
+                    fontSize: 12,
+                    height: 1.6,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(11),
+            decoration: BoxDecoration(
+              color: AppColors.pinkLight.withValues(alpha: 0.55),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.info_outline_rounded,
+                  color: AppColors.pinkDark,
+                  size: 17,
+                ),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Pesanan dapat diambil langsung di lokasi '
+                    'Flo Bucket. Tidak ada biaya pengiriman.',
+                    style: TextStyle(
+                      color: AppColors.text,
+                      fontSize: 11,
+                      height: 1.5,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _checkoutBottom(CartService cart) {
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
@@ -461,6 +802,52 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         top: false,
         child: Column(
           children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Metode Penerimaan',
+                    style: TextStyle(
+                      color: AppColors.muted,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+                Text(
+                  _isPickup ? 'Pick Up' : 'Delivery',
+                  style: const TextStyle(
+                    color: AppColors.text,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 9),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Biaya Pengiriman',
+                    style: TextStyle(
+                      color: AppColors.muted,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+                const Text(
+                  'Gratis',
+                  style: TextStyle(
+                    color: AppColors.green,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            const Divider(color: AppColors.divider),
+            const SizedBox(height: 8),
             Row(
               children: [
                 const Expanded(
@@ -487,7 +874,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               width: double.infinity,
               height: 52,
               child: FilledButton(
-                onPressed: _isSubmitting ? null : _submitCheckout,
+                onPressed:
+                    _isSubmitting ? null : _submitCheckout,
                 style: FilledButton.styleFrom(
                   backgroundColor: AppColors.pinkDark,
                   foregroundColor: Colors.white,
@@ -591,11 +979,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(15),
-              borderSide: const BorderSide(color: AppColors.divider),
+              borderSide:
+                  const BorderSide(color: AppColors.divider),
             ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(15),
-              borderSide: const BorderSide(color: AppColors.divider),
+              borderSide:
+                  const BorderSide(color: AppColors.divider),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(15),
@@ -613,85 +1003,95 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
 class _OrderCreatedScreen extends StatelessWidget {
   final String orderId;
+  final String deliveryMethod;
 
   const _OrderCreatedScreen({
     required this.orderId,
+    required this.deliveryMethod,
   });
 
   @override
   Widget build(BuildContext context) {
+    final isPickup = deliveryMethod == 'pickup';
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(28),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 112,
-                height: 112,
-                decoration: BoxDecoration(
-                  color: AppColors.pinkLight,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.check_rounded,
-                  size: 58,
-                  color: AppColors.pinkDark,
-                ),
-              ),
-              const SizedBox(height: 25),
-              const Text(
-                'Pesanan Berhasil Dibuat!',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: AppColors.text,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 10),
-              const Text(
-                'Pesananmu sudah tercatat. '
-                'Status pembayaran masih menunggu proses pembayaran.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: AppColors.muted,
-                  height: 1.6,
-                ),
-              ),
-              const SizedBox(height: 18),
-              SelectableText(
-                'Nomor pesanan: $orderId',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: AppColors.pinkDark,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 12,
-                ),
-              ),
-              const SizedBox(height: 28),
-              SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: FilledButton(
-                  onPressed: () {
-                    Navigator.of(context).popUntil(
-                      (route) => route.isFirst,
-                    );
-                  },
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.pinkDark,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(15),
-                    ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 112,
+                  height: 112,
+                  decoration: const BoxDecoration(
+                    color: AppColors.pinkLight,
+                    shape: BoxShape.circle,
                   ),
-                  child: const Text('Kembali ke Flo Bucket'),
+                  child: const Icon(
+                    Icons.check_rounded,
+                    size: 58,
+                    color: AppColors.pinkDark,
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 25),
+                const Text(
+                  'Pesanan Berhasil Dibuat!',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: AppColors.text,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  isPickup
+                      ? 'Pesananmu tercatat dengan metode Pick Up. '
+                          'Silakan ambil pesanan di toko Flo Bucket.'
+                      : 'Pesananmu tercatat dengan metode Delivery. '
+                          'Pesanan akan diproses untuk dikirim ke alamat tujuan.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: AppColors.muted,
+                    height: 1.6,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                SelectableText(
+                  'Nomor pesanan: $orderId',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: AppColors.pinkDark,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(height: 28),
+                SizedBox(
+                  width: double.infinity,
+                  height: 50,
+                  child: FilledButton(
+                    onPressed: () {
+                      Navigator.of(context).popUntil(
+                        (route) => route.isFirst,
+                      );
+                    },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.pinkDark,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(15),
+                      ),
+                    ),
+                    child: const Text('Kembali ke Flo Bucket'),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

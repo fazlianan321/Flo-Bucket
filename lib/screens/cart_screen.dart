@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../services/cart_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/currency_formatter.dart';
+import 'checkout_screen.dart';
 
 class CartScreen extends StatelessWidget {
   const CartScreen({super.key});
@@ -82,6 +83,15 @@ class CartScreen extends StatelessWidget {
     }
   }
 
+  void _openCheckout(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const CheckoutScreen(),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -123,7 +133,6 @@ class CartScreen extends StatelessWidget {
           if (items.isEmpty) {
             return _EmptyCart(
               onExplore: () {
-                // Kembali ke halaman sebelumnya jika tersedia.
                 Navigator.maybePop(context);
               },
             );
@@ -166,7 +175,8 @@ class CartScreen extends StatelessWidget {
                           const SizedBox(width: 13),
                           Expanded(
                             child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                              crossAxisAlignment:
+                                  CrossAxisAlignment.start,
                               children: [
                                 const Text(
                                   'Pilihan penuh makna',
@@ -251,17 +261,7 @@ class CartScreen extends StatelessWidget {
                 itemCount: cart.itemCount,
                 totalPrice: cart.totalPrice,
                 onCheckout: () {
-                  ScaffoldMessenger.of(context)
-                    ..hideCurrentSnackBar()
-                    ..showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Keranjang siap. Checkout akan dihubungkan '
-                          'ke login dan pemesanan.',
-                        ),
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
+                  _openCheckout(context);
                 },
               ),
             ],
@@ -329,7 +329,10 @@ class _EmptyCart extends StatelessWidget {
               height: 49,
               child: FilledButton.icon(
                 onPressed: onExplore,
-                icon: const Icon(Icons.local_florist_rounded, size: 19),
+                icon: const Icon(
+                  Icons.local_florist_rounded,
+                  size: 19,
+                ),
                 label: const Text('Jelajahi Bunga'),
                 style: FilledButton.styleFrom(
                   backgroundColor: AppColors.pinkDark,
@@ -456,7 +459,9 @@ class _CartProductCard extends StatelessWidget {
                       onPressed: onDecrease,
                     ),
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 13),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 13,
+                      ),
                       child: AnimatedSwitcher(
                         duration: const Duration(milliseconds: 180),
                         transitionBuilder: (child, animation) {
