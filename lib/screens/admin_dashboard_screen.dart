@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -577,6 +578,20 @@ class _OverviewPage extends StatelessWidget {
                         .snapshots(),
                     value: (s) => '${s.docs.length}',
                     foot: 'Perlu diproses',
+                  ),
+                  _MetricCard(
+                    title: 'Perlu Pemeriksaan',
+                    icon: Icons.warning_amber_rounded,
+                    color: const Color(0xFFAD772D),
+                    stream: FirebaseFirestore.instance
+                        .collection('orders')
+                        .where(
+                          'paymentStatus',
+                          whereIn: ['paid_after_cancellation', 'payment_review'],
+                        )
+                        .snapshots(),
+                    value: (s) => '${s.docs.length}',
+                    foot: 'Konfirmasi pembayaran khusus',
                   ),
                 ],
               );
@@ -1534,16 +1549,116 @@ class _EditorField extends StatelessWidget {
     );
   }
 }
-class _OrdersPage extends StatelessWidget {
+class _OrdersPage extends StatefulWidget {
   const _OrdersPage();
+
+  @override
+  State<_OrdersPage> createState() => _OrdersPageState();
+}
+
+class _OrdersPageState extends State<_OrdersPage> {
+  final TextEditingController _searchController = TextEditingController();
+  String _filter = 'Semua';
+  String _search = '';
+
+  static const List<String> _filters = [
+    'Semua',
+    'Belum Dibayar',
+    'Perlu Diproses',
+    'Diproses',
+    'Dikirim',
+    'Selesai',
+    'Perlu Pemeriksaan',
+    'Dibatalkan',
+  ];
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  String _status(Map<String, dynamic> data) =>
+      (data['orderStatus'] ?? data['status'] ?? 'pending')
+          .toString()
+          .toLowerCase();
+
+  String _payment(Map<String, dynamic> data) =>
+      (data['paymentStatus'] ?? 'pending').toString().toLowerCase();
+
+  bool _matches(Map<String, dynamic> data) {
+    final status = _status(data);
+    final payment = _payment(data);
+    final cancelled = status == 'cancelled' || payment == 'cancelled';
+    final review = status == 'payment_review' ||
+        payment == 'payment_review' ||
+        payment == 'paid_after_cancellation' ||
+        data['adminAttentionRequired'] == true;
+    final paid = ['paid', 'success', 'settlement'].contains(payment);
+
+    final filterMatch = switch (_filter) {
+      'Belum Dibayar' => !paid && !cancelled && !review,
+      'Perlu Diproses' => paid && status == 'pending',
+      'Diproses' => status == 'processing',
+      'Dikirim' => status == 'shipped',
+      'Selesai' => status == 'completed' || status == 'delivered',
+      'Perlu Pemeriksaan' => review,
+      'Dibatalkan' => cancelled,
+      _ => true,
+    };
+
+    if (!filterMatch) return false;
+    if (_search.trim().isEmpty) return true;
+
+    final query = _search.trim().toLowerCase();
+    final searchable = [
+      data['customerName'],
+      data['name'],
+      data['userName'],
+      data['customerEmail'],
+      data['phone'],
+    ].whereType<Object>().join(' ').toLowerCase();
+    return searchable.contains(query) || query.isEmpty;
+  }
+
+  Map<String, int> _counts(List<QueryDocumentSnapshot<Map<String, dynamic>>> docs) {
+    final counts = <String, int>{for (final item in _filters) item: 0};
+    for (final doc in docs) {
+      final data = doc.data();
+      final status = _status(data);
+      final payment = _payment(data);
+      final cancelled = status == 'cancelled' || payment == 'cancelled';
+      final review = status == 'payment_review' ||
+          payment == 'payment_review' ||
+          payment == 'paid_after_cancellation' ||
+          data['adminAttentionRequired'] == true;
+      final paid = ['paid', 'success', 'settlement'].contains(payment);
+      counts['Semua'] = counts['Semua']! + 1;
+      if (cancelled) {
+        counts['Dibatalkan'] = counts['Dibatalkan']! + 1;
+      } else if (review) {
+        counts['Perlu Pemeriksaan'] = counts['Perlu Pemeriksaan']! + 1;
+      } else if (!paid) {
+        counts['Belum Dibayar'] = counts['Belum Dibayar']! + 1;
+      } else if (status == 'shipped') {
+        counts['Dikirim'] = counts['Dikirim']! + 1;
+      } else if (status == 'completed' || status == 'delivered') {
+        counts['Selesai'] = counts['Selesai']! + 1;
+      } else if (status == 'processing') {
+        counts['Diproses'] = counts['Diproses']! + 1;
+      } else {
+        counts['Perlu Diproses'] = counts['Perlu Diproses']! + 1;
+      }
+    }
+    return counts;
+  }
 
   @override
   Widget build(BuildContext context) {
     return _AdminPage(
       eyebrow: 'Transaction center',
       title: 'Manajemen Pesanan',
-      subtitle:
-          'Lihat transaksi pelanggan dan perbarui status pesanan.',
+      subtitle: 'Pilih pesanan untuk melihat rincian, mengobrol dengan pelanggan, dan memperbarui status.',
       child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance
             .collection('orders')
@@ -1555,32 +1670,154 @@ class _OrdersPage extends StatelessWidget {
               text: 'Pesanan belum dapat dimuat. Periksa koleksi orders dan Firestore Rules.',
             );
           }
+          if (!snapshot.hasData) return const _LoadingPanel();
 
-          if (!snapshot.hasData) {
-            return const _LoadingPanel();
+          final docs = snapshot.data!.docs;
+          if (docs.isEmpty) {
+            return const _InfoPanel(text: 'Belum ada pesanan dari pelanggan.');
           }
 
-          if (snapshot.data!.docs.isEmpty) {
-            return const _InfoPanel(
-              text: 'Belum ada pesanan dari pelanggan.',
-            );
-          }
+          final counts = _counts(docs);
+          final filtered = docs.where((doc) => _matches(doc.data())).toList();
 
-          return _Panel(
-            child: Column(
-              children: [
-                for (final doc in snapshot.data!.docs)
-                  _OrderRow(
-                    data: doc.data(),
-                    id: doc.id,
-                    showDivider:
-                        doc.id != snapshot.data!.docs.last.id,
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFFFFF8F5), Color(0xFFF9E9ED)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
                   ),
-              ],
-            ),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: AppColors.divider),
+                ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final compact = constraints.maxWidth < 520;
+                    final items = [
+                      _OrderOverviewMetric(label: 'Total Pesanan', value: '${counts['Semua']}', icon: Icons.receipt_long_rounded),
+                      _OrderOverviewMetric(label: 'Belum Dibayar', value: '${counts['Belum Dibayar']}', icon: Icons.schedule_rounded),
+                      _OrderOverviewMetric(label: 'Perlu Diproses', value: '${counts['Perlu Diproses']}', icon: Icons.inventory_2_rounded),
+                      _OrderOverviewMetric(label: 'Dalam Pengiriman', value: '${counts['Dikirim']}', icon: Icons.local_shipping_rounded),
+                    ];
+                    return Wrap(
+                      spacing: 12,
+                      runSpacing: 14,
+                      children: items.map((item) => SizedBox(
+                        width: compact ? (constraints.maxWidth - 12) / 2 : (constraints.maxWidth - 36) / 4,
+                        child: item,
+                      )).toList(),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _searchController,
+                onChanged: (value) => setState(() => _search = value),
+                decoration: InputDecoration(
+                  hintText: 'Cari nama, email, atau nomor telepon pelanggan...',
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  suffixIcon: _search.isEmpty
+                      ? null
+                      : IconButton(
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() => _search = '');
+                          },
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                  filled: true,
+                  fillColor: Colors.white,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(15),
+                    borderSide: const BorderSide(color: AppColors.divider),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(15),
+                    borderSide: const BorderSide(color: AppColors.divider),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 13),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: _filters.map((filter) {
+                    final selected = _filter == filter;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text('${filter}  ${counts[filter] ?? 0}'),
+                        selected: selected,
+                        onSelected: (_) => setState(() => _filter = filter),
+                        selectedColor: AppColors.pinkLight,
+                        backgroundColor: Colors.white,
+                        labelStyle: TextStyle(
+                          color: selected ? AppColors.pinkDark : AppColors.muted,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                        ),
+                        side: BorderSide(color: selected ? AppColors.pinkDark.withValues(alpha: .25) : AppColors.divider),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text('Daftar Pesanan', style: TextStyle(color: AppColors.text, fontSize: 14, fontWeight: FontWeight.w900)),
+                  ),
+                  Text('${filtered.length} pesanan', style: const TextStyle(color: AppColors.muted, fontSize: 10, fontWeight: FontWeight.w700)),
+                ],
+              ),
+              const SizedBox(height: 10),
+              if (filtered.isEmpty)
+                const _InfoPanel(text: 'Tidak ada pesanan yang sesuai dengan pencarian atau filter ini.')
+              else
+                ...filtered.asMap().entries.map((entry) => Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _OrderRow(data: entry.value.data(), id: entry.value.id),
+                )),
+            ],
           );
         },
       ),
+    );
+  }
+}
+
+class _OrderOverviewMetric extends StatelessWidget {
+  final String label;
+  final String value;
+  final IconData icon;
+  const _OrderOverviewMetric({required this.label, required this.value, required this.icon});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
+          child: Icon(icon, color: AppColors.pinkDark, size: 18),
+        ),
+        const SizedBox(width: 9),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(value, style: const TextStyle(color: AppColors.text, fontSize: 18, fontWeight: FontWeight.w900)),
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.muted, fontSize: 9, fontWeight: FontWeight.w700)),
+          ]),
+        ),
+      ],
     );
   }
 }
@@ -1590,154 +1827,555 @@ class _OrderRow extends StatelessWidget {
   final String id;
   final bool showDivider;
 
-  const _OrderRow({
-    required this.data,
-    required this.id,
-    this.showDivider = true,
-  });
+  const _OrderRow({required this.data, required this.id, this.showDivider = true});
+
+  String _text(dynamic value, [String fallback = '—']) {
+    if (value == null) return fallback;
+    final result = value.toString().trim();
+    return result.isEmpty ? fallback : result;
+  }
+
+  String _dateText(dynamic value) {
+    DateTime? date;
+    if (value is Timestamp) date = value.toDate();
+    if (value is DateTime) date = value;
+    if (value is num) date = DateTime.fromMillisecondsSinceEpoch(value.toInt());
+    if (value is String) date = DateTime.tryParse(value);
+    if (date == null) return 'Tanggal tidak tersedia';
+    final local = date.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(local.day)}/${two(local.month)}/${local.year} • ${two(local.hour)}:${two(local.minute)}';
+  }
 
   @override
   Widget build(BuildContext context) {
-    final customer =
-        (data['customerName'] ??
-                data['name'] ??
-                data['userName'] ??
-                'Pelanggan')
-            .toString();
+    final customer = _text(data['customerName'] ?? data['name'] ?? data['userName'], 'Pelanggan');
+    final status = _text(data['orderStatus'] ?? data['status'], 'pending').toLowerCase();
+    final paymentStatus = _text(data['paymentStatus'], 'pending').toLowerCase();
+    final totalValue = data['total'] ?? data['totalPrice'] ?? data['grandTotal'] ?? 0;
+    final total = totalValue is num ? totalValue : num.tryParse(totalValue.toString()) ?? 0;
+    final method = _text(data['paymentMethodName'] ?? data['paymentMethod'], 'Belum dipilih');
+    final isPaid = ['paid', 'success', 'settlement'].contains(paymentStatus);
+    final cancelled = status == 'cancelled' || paymentStatus == 'cancelled';
+    final review = status == 'payment_review' || paymentStatus == 'payment_review' || paymentStatus == 'paid_after_cancellation' || data['adminAttentionRequired'] == true;
 
-    final status = (data['status'] ?? 'pending').toString();
-
-    final total =
-        (data['total'] ??
-                data['totalPrice'] ??
-                data['grandTotal'] ??
-                0)
-            as num;
-
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 13),
-          child: Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: AppColors.pinkLight,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(
-                  Icons.receipt_long_rounded,
-                  color: AppColors.pinkDark,
-                  size: 19,
-                ),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      customer,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: AppColors.text,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 11,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'ID ${id.length > 10 ? id.substring(0, 10) : id}',
-                      style: const TextStyle(
-                        color: AppColors.muted,
-                        fontSize: 9,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    formatRupiah(total.toInt()),
-                    style: const TextStyle(
-                      color: AppColors.text,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 11,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  _StatusPill(
-                    label: status,
-                    active: status.toLowerCase() == 'completed' ||
-                        status.toLowerCase() == 'selesai',
-                  ),
-                ],
-              ),
-              const SizedBox(width: 8),
-              PopupMenuButton<String>(
-                tooltip: 'Ubah status',
-                onSelected: (value) async {
-                  try {
-                    await FirebaseFirestore.instance
-                        .collection('orders')
-                        .doc(id)
-                        .update({
-                      'status': value,
-                      'updatedAt': FieldValue.serverTimestamp(),
-                    });
-                  } catch (e) {
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('Status gagal diubah: $e'),
-                        ),
-                      );
-                    }
-                  }
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
-                    value: 'pending',
-                    child: Text('Menunggu'),
-                  ),
-                  PopupMenuItem(
-                    value: 'processing',
-                    child: Text('Diproses'),
-                  ),
-                  PopupMenuItem(
-                    value: 'shipped',
-                    child: Text('Dikirim'),
-                  ),
-                  PopupMenuItem(
-                    value: 'completed',
-                    child: Text('Selesai'),
-                  ),
-                  PopupMenuItem(
-                    value: 'cancelled',
-                    child: Text('Dibatalkan'),
-                  ),
-                ],
-                child: const Icon(
-                  Icons.more_vert_rounded,
-                  color: AppColors.muted,
-                  size: 19,
-                ),
-              ),
-            ],
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: .985, end: 1),
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+      builder: (context, scale, child) => Transform.scale(scale: scale, child: child),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => _OrderDetailPage(orderId: id))),
+          child: Container(
+            padding: const EdgeInsets.all(15),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppColors.divider),
+              boxShadow: [BoxShadow(color: AppColors.text.withValues(alpha: .025), blurRadius: 14, offset: const Offset(0, 4))],
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Container(width: 42, height: 42, decoration: BoxDecoration(color: AppColors.pinkLight, borderRadius: BorderRadius.circular(14)), child: const Icon(Icons.receipt_long_rounded, color: AppColors.pinkDark, size: 20)),
+                const SizedBox(width: 11),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(customer, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.text, fontSize: 12, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 4),
+                  Text('Pesanan #${id.length > 13 ? id.substring(0, 13) : id}  •  ${_dateText(data['createdAt'])}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.muted, fontSize: 9)),
+                ])),
+                const Icon(Icons.chevron_right_rounded, color: AppColors.muted),
+              ]),
+              const SizedBox(height: 12),
+              Wrap(spacing: 7, runSpacing: 7, children: [
+                _StatusPill(label: _adminOrderStatusLabel(status), active: status == 'completed' || status == 'delivered'),
+                _StatusPill(label: 'Pembayaran: ${_adminPaymentStatusLabel(paymentStatus)}', active: isPaid),
+                if (review) const _StatusPill(label: 'Perlu pemeriksaan', active: false),
+              ]),
+              const SizedBox(height: 12),
+              Row(children: [
+                Expanded(child: Text('Pembayaran: $method', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.muted, fontSize: 10, fontWeight: FontWeight.w600))),
+                const SizedBox(width: 8),
+                Text(formatRupiah(total.toInt()), style: const TextStyle(color: AppColors.pinkDark, fontSize: 14, fontWeight: FontWeight.w900)),
+              ]),
+              if (cancelled) ...[
+                const SizedBox(height: 9),
+                Text('Alasan pembatalan: ${_text(data['cancellationReason'], 'Tidak dicantumkan')}', style: const TextStyle(color: AppColors.error, fontSize: 9, fontWeight: FontWeight.w700)),
+              ],
+              const SizedBox(height: 8),
+              const Align(alignment: Alignment.centerRight, child: Text('Ketuk untuk mengelola pesanan  →', style: TextStyle(color: AppColors.pinkDark, fontSize: 9, fontWeight: FontWeight.w800))),
+            ]),
           ),
         ),
-        if (showDivider)
-          const Divider(
-            height: 1,
-            color: AppColors.divider,
-          ),
-      ],
+      ),
     );
+  }
+}
+
+class _OrderDetailPage extends StatefulWidget {
+  final String orderId;
+  const _OrderDetailPage({required this.orderId});
+
+  @override
+  State<_OrderDetailPage> createState() => _OrderDetailPageState();
+}
+
+class _OrderDetailPageState extends State<_OrderDetailPage> {
+  bool _isUpdating = false;
+
+  String _text(dynamic value, [String fallback = '—']) {
+    if (value == null) return fallback;
+    final text = value.toString().trim();
+    return text.isEmpty ? fallback : text;
+  }
+
+  int _int(dynamic value) {
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? '') ?? 0;
+  }
+
+  Future<Map<String, dynamic>> _adminActor() async {
+    final user = FirebaseAuth.instance.currentUser;
+    String name = user?.displayName ?? '';
+    if (user != null && name.isEmpty) {
+      try {
+        final profile = await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
+        name = (profile.data()?['name'] ?? '').toString();
+      } catch (_) {}
+    }
+    return {
+      'uid': user?.uid ?? '',
+      'email': user?.email ?? '',
+      'name': name.isEmpty ? (user?.email ?? 'Admin') : name,
+    };
+  }
+
+  Future<void> _showEditOrderDialog({required String currentStatus}) async {
+    late String nextStatus;
+    String title = '';
+    String subtitle = '';
+    IconData icon = Icons.inventory_2_rounded;
+
+    switch (currentStatus) {
+      case 'pending':
+        nextStatus = 'processing';
+        title = 'Diproses';
+        subtitle = 'Mulai siapkan dan rangkai pesanan pelanggan.';
+        icon = Icons.inventory_2_rounded;
+        break;
+      case 'processing':
+        nextStatus = 'shipped';
+        title = 'Dikirim';
+        subtitle = 'Pesanan sudah diserahkan untuk pengiriman.';
+        icon = Icons.local_shipping_rounded;
+        break;
+      case 'shipped':
+        nextStatus = 'completed';
+        title = 'Selesai';
+        subtitle = 'Tandai pesanan telah diterima pelanggan.';
+        icon = Icons.check_circle_rounded;
+        break;
+      default:
+        return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: const Text('Ubah Status Pesanan', style: TextStyle(fontWeight: FontWeight.w900)),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: 58,
+            height: 58,
+            decoration: BoxDecoration(color: AppColors.pinkLight, borderRadius: BorderRadius.circular(18)),
+            child: Icon(icon, color: AppColors.pinkDark, size: 28),
+          ),
+          const SizedBox(height: 14),
+          Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: AppColors.text)),
+          const SizedBox(height: 6),
+          Text(subtitle, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.muted, fontSize: 11, height: 1.5)),
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: AppColors.background, borderRadius: BorderRadius.circular(13)),
+            child: const Text('Perubahan akan langsung terlihat pada halaman pesanan pelanggan.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted, fontSize: 10, height: 1.45)),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Batal')),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.pinkDark, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+            child: const Text('Konfirmasi'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) await _updateOrderStatus(nextStatus, title);
+  }
+
+  Future<void> _updateOrderStatus(String targetStatus, String title) async {
+    if (_isUpdating) return;
+    setState(() => _isUpdating = true);
+    try {
+      final actor = await _adminActor();
+      final now = Timestamp.now();
+      final updates = <String, dynamic>{
+        'status': targetStatus,
+        'orderStatus': targetStatus,
+        'updatedAt': FieldValue.serverTimestamp(),
+        'statusHistory': FieldValue.arrayUnion([{
+          'status': targetStatus,
+          'title': 'Pesanan $title',
+          'updatedAt': now,
+          'updatedBy': actor,
+        }]),
+      };
+      if (targetStatus == 'processing') {
+        updates['processingAt'] = FieldValue.serverTimestamp();
+        updates['processingBy'] = actor;
+      } else if (targetStatus == 'shipped') {
+        updates['shippedAt'] = FieldValue.serverTimestamp();
+        updates['shippedBy'] = actor;
+      } else if (targetStatus == 'completed') {
+        updates['completedAt'] = FieldValue.serverTimestamp();
+        updates['completedBy'] = actor;
+      }
+
+      await FirebaseFirestore.instance.collection('orders').doc(widget.orderId).update(updates);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('Status pesanan berhasil diubah menjadi $title.'),
+        ));
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Status gagal diperbarui: $e')));
+    } finally {
+      if (mounted) setState(() => _isUpdating = false);
+    }
+  }
+
+  Widget _section(String title, Widget child, {IconData icon = Icons.info_outline_rounded}) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(17),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(19), border: Border.all(color: AppColors.divider), boxShadow: [BoxShadow(color: AppColors.text.withValues(alpha: .025), blurRadius: 14, offset: const Offset(0, 4))]),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [Icon(icon, color: AppColors.pinkDark, size: 18), const SizedBox(width: 8), Text(title, style: const TextStyle(color: AppColors.text, fontSize: 13, fontWeight: FontWeight.w900))]),
+        const SizedBox(height: 13),
+        child,
+      ]),
+    );
+  }
+
+  Widget _infoLine(String label, String value) {
+    return Padding(padding: const EdgeInsets.only(bottom: 9), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SizedBox(width: 125, child: Text(label, style: const TextStyle(color: AppColors.muted, fontSize: 10, fontWeight: FontWeight.w700))),
+      const SizedBox(width: 8),
+      Expanded(child: SelectableText(value, style: const TextStyle(color: AppColors.text, fontSize: 10, fontWeight: FontWeight.w700, height: 1.45))),
+    ]));
+  }
+
+  Widget _productItems(dynamic rawItems) {
+    if (rawItems is! List || rawItems.isEmpty) return const Text('Detail produk tidak tersedia.', style: TextStyle(color: AppColors.muted, fontSize: 10));
+    return Column(children: rawItems.whereType<Map>().map((raw) {
+      final item = Map<String, dynamic>.from(raw);
+      final name = _text(item['name'] ?? item['productName'] ?? item['title'], 'Produk');
+      final quantity = item['quantity'] ?? item['qty'] ?? 1;
+      final price = item['price'] ?? item['subtotal'] ?? 0;
+      final image = (item['imageUrl'] ?? item['image'] ?? item['photoUrl'] ?? '').toString();
+      return Padding(padding: const EdgeInsets.only(bottom: 10), child: Row(children: [
+        ClipRRect(borderRadius: BorderRadius.circular(10), child: Container(width: 54, height: 54, color: AppColors.pinkLight, child: image.isEmpty ? const Icon(Icons.local_florist_rounded, color: AppColors.pinkDark) : Image.network(image, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.local_florist_rounded, color: AppColors.pinkDark)))),
+        const SizedBox(width: 11),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.text, fontSize: 10, fontWeight: FontWeight.w800)), const SizedBox(height: 4), Text('Jumlah: $quantity', style: const TextStyle(color: AppColors.muted, fontSize: 9))])),
+        Text(formatRupiah(price is num ? price.toInt() : int.tryParse(price.toString()) ?? 0), style: const TextStyle(color: AppColors.pinkDark, fontSize: 10, fontWeight: FontWeight.w900)),
+      ]));
+    }).toList());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(backgroundColor: Colors.white, surfaceTintColor: Colors.transparent, elevation: 0, leading: IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.arrow_back_rounded, color: AppColors.text)), title: const Text('Rincian Pesanan', style: TextStyle(color: AppColors.text, fontWeight: FontWeight.w900, fontSize: 16))),
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance.collection('orders').doc(widget.orderId).snapshots(),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) return const Center(child: Text('Rincian pesanan gagal dimuat.'));
+          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator(color: AppColors.pinkDark));
+          if (!snapshot.data!.exists) return const Center(child: Text('Pesanan tidak ditemukan.'));
+          final data = snapshot.data!.data()!;
+          final status = (data['orderStatus'] ?? data['status'] ?? 'pending').toString().toLowerCase();
+          final payment = (data['paymentStatus'] ?? 'pending').toString().toLowerCase();
+          final paid = ['paid', 'success', 'settlement'].contains(payment);
+          final cancelled = status == 'cancelled' || payment == 'cancelled';
+          final review = status == 'payment_review' || payment == 'payment_review' || payment == 'paid_after_cancellation' || data['adminAttentionRequired'] == true;
+          final canManage = paid && !cancelled && !review;
+          final canChangeStatus = ['pending', 'processing', 'shipped'].contains(status);
+          final width = MediaQuery.sizeOf(context).width;
+
+          return Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: ListView(padding: EdgeInsets.all(width < 600 ? 15 : 26), children: [
+            Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFFAD496F), Color(0xFFD96C91), Color(0xFFE9A6BB)], begin: Alignment.topLeft, end: Alignment.bottomRight), borderRadius: BorderRadius.circular(22)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('FLO BUCKET  •  ORDER DETAIL', style: TextStyle(color: Colors.white70, fontSize: 9, letterSpacing: 1.6, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 9),
+              Text('Pesanan #${widget.orderId}', style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 320),
+                  switchInCurve: Curves.easeOutBack,
+                  switchOutCurve: Curves.easeIn,
+                  child: _StatusPill(key: ValueKey(status), label: _adminOrderStatusLabel(status), active: status == 'completed' || status == 'delivered'),
+                ),
+                _StatusPill(label: 'Pembayaran: ${_adminPaymentStatusLabel(payment)}', active: paid),
+              ]),
+              const SizedBox(height: 10),
+              Text(formatRupiah(_int(data['total'] ?? data['totalPrice'] ?? data['grandTotal'])), style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
+            ])),
+            const SizedBox(height: 14),
+            _OrderProgressStrip(status: status),
+            const SizedBox(height: 16),
+            if (review) Container(margin: const EdgeInsets.only(bottom: 14), padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: const Color(0xFFFFF4E5), borderRadius: BorderRadius.circular(15), border: Border.all(color: const Color(0xFFE9C98E))), child: const Text('Pesanan ini memerlukan pemeriksaan pembayaran. Jangan ubah status operasional sebelum transaksi diverifikasi.', style: TextStyle(color: Color(0xFF875A20), fontSize: 10, height: 1.5, fontWeight: FontWeight.w700))),
+            if (cancelled) Container(margin: const EdgeInsets.only(bottom: 14), padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: AppColors.error.withValues(alpha: .06), borderRadius: BorderRadius.circular(15)), child: Text('Pesanan dibatalkan. Alasan: ${_text(data['cancellationReason'], 'Tidak dicantumkan')}', style: const TextStyle(color: AppColors.error, fontSize: 10, fontWeight: FontWeight.w700))),
+            _section('Informasi Pelanggan', Column(children: [
+              _infoLine('Nama pelanggan', _text(data['customerName'] ?? data['name'] ?? data['userName'])),
+              _infoLine('Email', _text(data['customerEmail'] ?? data['email'])),
+              _infoLine('Nomor telepon', _text(data['phone'] ?? data['phoneNumber'])),
+              _infoLine('Alamat pengiriman', _text(data['address'] ?? data['shippingAddress'])),
+              _infoLine('Catatan', _text(data['note'], 'Tidak ada catatan')),
+            ]), icon: Icons.person_outline_rounded),
+            _section('Rincian Produk', _productItems(data['items']), icon: Icons.local_florist_outlined),
+            _section('Informasi Pembayaran', Column(children: [
+              _infoLine('Status pembayaran', _adminPaymentStatusLabel(payment)),
+              _infoLine('Metode pembayaran', _text(data['paymentMethodName'] ?? data['paymentMethod'], 'Belum dipilih')),
+              _infoLine('Referensi Duitku', _text(data['duitkuReference'] ?? data['paymentReference'])),
+              _infoLine('Gateway', _text(data['paymentGateway'], 'Duitku')),
+              _infoLine('Subtotal', formatRupiah(_int(data['subtotal']))),
+              _infoLine('Ongkos kirim', formatRupiah(_int(data['shippingCost']))),
+              _infoLine('Total', formatRupiah(_int(data['total'] ?? data['totalPrice'] ?? data['grandTotal']))),
+            ]), icon: Icons.account_balance_wallet_outlined),
+            _section('Percakapan dengan Pelanggan', _OrderChatPanel(
+              orderId: widget.orderId,
+              senderRole: 'admin',
+              senderName: FirebaseAuth.instance.currentUser?.displayName ?? FirebaseAuth.instance.currentUser?.email ?? 'Admin Flo Bucket',
+            ), icon: Icons.chat_bubble_outline_rounded),
+            _section('Kelola Status Pesanan', Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (!paid) const Text('Status operasional hanya dapat diubah setelah pembayaran berhasil dikonfirmasi.', style: TextStyle(color: AppColors.muted, fontSize: 10, height: 1.5)),
+              if (canManage && canChangeStatus) ...[
+                const Text('Perbarui tahapan pesanan. Perubahan akan tersinkron otomatis ke halaman pelanggan.', style: TextStyle(color: AppColors.muted, fontSize: 10, height: 1.5)),
+                const SizedBox(height: 12),
+                SizedBox(width: double.infinity, height: 52, child: FilledButton.icon(
+                  onPressed: _isUpdating ? null : () => _showEditOrderDialog(currentStatus: status),
+                  icon: _isUpdating ? const SizedBox(width: 17, height: 17, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.auto_awesome_rounded),
+                  label: Text(_isUpdating ? 'Memperbarui status...' : 'Ubah Pesanan'),
+                  style: FilledButton.styleFrom(backgroundColor: AppColors.pinkDark, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))),
+                )),
+              ] else if (status == 'completed' || status == 'delivered')
+                const Text('Pesanan telah selesai.', style: TextStyle(color: AppColors.green, fontSize: 10, fontWeight: FontWeight.w800))
+              else if (!cancelled && !review)
+                const Text('Belum ada tindakan status yang tersedia untuk pesanan ini.', style: TextStyle(color: AppColors.muted, fontSize: 10)),
+            ]), icon: Icons.tune_rounded),
+            const SizedBox(height: 20),
+          ])));
+        },
+      ),
+    );
+  }
+}
+
+
+
+class _OrderProgressStrip extends StatelessWidget {
+  final String status;
+  const _OrderProgressStrip({required this.status});
+
+  @override
+  Widget build(BuildContext context) {
+    final stages = [
+      ('Pesanan', Icons.receipt_long_rounded),
+      ('Diproses', Icons.inventory_2_rounded),
+      ('Dikirim', Icons.local_shipping_rounded),
+      ('Selesai', Icons.check_circle_rounded),
+    ];
+    final activeIndex = switch (status) {
+      'processing' => 1,
+      'shipped' => 2,
+      'completed' => 3,
+      'delivered' => 3,
+      _ => 0,
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 15),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: AppColors.divider)),
+      child: Row(
+        children: List.generate(stages.length, (index) {
+          final active = index <= activeIndex;
+          return Expanded(
+            child: Column(children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 420),
+                curve: Curves.easeOutCubic,
+                width: active ? 36 : 32,
+                height: active ? 36 : 32,
+                decoration: BoxDecoration(color: active ? AppColors.pinkDark : AppColors.background, shape: BoxShape.circle, border: Border.all(color: active ? AppColors.pinkDark : AppColors.divider)),
+                child: Icon(stages[index].$2, size: 16, color: active ? Colors.white : AppColors.muted),
+              ),
+              const SizedBox(height: 7),
+              AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 300),
+                style: TextStyle(color: active ? AppColors.pinkDark : AppColors.muted, fontSize: 8, fontWeight: active ? FontWeight.w900 : FontWeight.w600),
+                child: Text(stages[index].$1, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+            ]),
+          );
+        }),
+      ),
+    );
+  }
+}
+
+class _OrderChatPanel extends StatefulWidget {
+  final String orderId;
+  final String senderRole;
+  final String senderName;
+
+  const _OrderChatPanel({required this.orderId, required this.senderRole, required this.senderName});
+
+  @override
+  State<_OrderChatPanel> createState() => _OrderChatPanelState();
+}
+
+class _OrderChatPanelState extends State<_OrderChatPanel> {
+  final TextEditingController _controller = TextEditingController();
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    final message = _controller.text.trim();
+    final user = FirebaseAuth.instance.currentUser;
+    if (message.isEmpty || user == null || _sending) return;
+    setState(() => _sending = true);
+    try {
+      await FirebaseFirestore.instance.collection('orders').doc(widget.orderId).collection('messages').add({
+        'text': message,
+        'senderUid': user.uid,
+        'senderName': widget.senderName,
+        'senderRole': widget.senderRole,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      _controller.clear();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Pesan gagal dikirim: $e')));
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  String _time(dynamic value) {
+    if (value is! Timestamp) return 'Baru saja';
+    final date = value.toDate().toLocal();
+    return '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = FirebaseAuth.instance.currentUser;
+    return Container(
+      decoration: BoxDecoration(color: AppColors.background, borderRadius: BorderRadius.circular(17), border: Border.all(color: AppColors.divider)),
+      padding: const EdgeInsets.all(11),
+      child: Column(children: [
+        Row(children: [
+          Container(width: 36, height: 36, decoration: BoxDecoration(color: AppColors.pinkLight, borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.forum_rounded, color: AppColors.pinkDark, size: 18)),
+          const SizedBox(width: 9),
+          const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('Chat Pesanan', style: TextStyle(color: AppColors.text, fontSize: 11, fontWeight: FontWeight.w900)), Text('Admin dan pelanggan terhubung realtime', style: TextStyle(color: AppColors.muted, fontSize: 9))])),
+          const Icon(Icons.circle, color: AppColors.green, size: 8),
+          const SizedBox(width: 4),
+          const Text('Online', style: TextStyle(color: AppColors.green, fontSize: 9, fontWeight: FontWeight.w800)),
+        ]),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 245,
+          child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: FirebaseFirestore.instance.collection('orders').doc(widget.orderId).collection('messages').orderBy('createdAt', descending: true).limit(100).snapshots(),
+            builder: (context, snapshot) {
+              if (snapshot.hasError) return const Center(child: Text('Chat tidak dapat dimuat. Periksa izin Firestore.', style: TextStyle(color: AppColors.muted, fontSize: 10)));
+              if (!snapshot.hasData) return const Center(child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.pinkDark));
+              final messages = snapshot.data!.docs;
+              if (messages.isEmpty) return const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.mark_chat_unread_outlined, color: AppColors.roseGold, size: 28), SizedBox(height: 7), Text('Belum ada percakapan.', style: TextStyle(color: AppColors.muted, fontSize: 10)), Text('Mulai sapa pelanggan di sini.', style: TextStyle(color: AppColors.muted, fontSize: 9))]));
+              return ListView.builder(
+                reverse: true,
+                itemCount: messages.length,
+                itemBuilder: (context, index) {
+                  final item = messages[index].data();
+                  final mine = item['senderUid'] == user?.uid;
+                  return Align(
+                    alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+                    child: Container(
+                      constraints: const BoxConstraints(maxWidth: 270),
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                      decoration: BoxDecoration(color: mine ? AppColors.pinkDark : Colors.white, borderRadius: BorderRadius.only(topLeft: const Radius.circular(13), topRight: const Radius.circular(13), bottomLeft: Radius.circular(mine ? 13 : 4), bottomRight: Radius.circular(mine ? 4 : 13)), border: mine ? null : Border.all(color: AppColors.divider)),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        if (!mine) Text((item['senderName'] ?? 'Pelanggan').toString(), style: const TextStyle(color: AppColors.pinkDark, fontSize: 8, fontWeight: FontWeight.w900)),
+                        Text((item['text'] ?? '').toString(), style: TextStyle(color: mine ? Colors.white : AppColors.text, fontSize: 10, height: 1.4)),
+                        const SizedBox(height: 3),
+                        Align(alignment: Alignment.centerRight, child: Text(_time(item['createdAt']), style: TextStyle(color: mine ? Colors.white70 : AppColors.muted, fontSize: 8))),
+                      ]),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 9),
+        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Expanded(child: TextField(controller: _controller, minLines: 1, maxLines: 3, textCapitalization: TextCapitalization.sentences, onSubmitted: (_) => _send(), decoration: InputDecoration(hintText: 'Tulis pesan...', hintStyle: const TextStyle(fontSize: 10, color: AppColors.muted), filled: true, fillColor: Colors.white, contentPadding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10), border: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: const BorderSide(color: AppColors.divider)), enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: const BorderSide(color: AppColors.divider)), focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: const BorderSide(color: AppColors.pinkDark)))),),
+          const SizedBox(width: 7),
+          SizedBox(width: 43, height: 43, child: FilledButton(onPressed: _sending ? null : _send, style: FilledButton.styleFrom(backgroundColor: AppColors.pinkDark, padding: EdgeInsets.zero, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13))), child: _sending ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.send_rounded, size: 17))),
+        ]),
+      ]),
+    );
+  }
+}
+
+String _adminOrderStatusLabel(String status) {
+  switch (status) {
+    case 'pending': return 'Menunggu diproses';
+    case 'processing': return 'Sedang diproses';
+    case 'shipped': return 'Dalam pengiriman';
+    case 'completed':
+    case 'delivered':
+    case 'selesai': return 'Selesai';
+    case 'cancelled': return 'Dibatalkan';
+    case 'payment_review': return 'Perlu pemeriksaan';
+    default: return status;
+  }
+}
+
+String _adminPaymentStatusLabel(String status) {
+  switch (status) {
+    case 'pending': return 'Belum dibayar';
+    case 'paid':
+    case 'success':
+    case 'settlement': return 'Berhasil';
+    case 'failed': return 'Gagal';
+    case 'expired': return 'Kedaluwarsa';
+    case 'cancelled': return 'Dibatalkan';
+    case 'paid_after_cancellation': return 'Dibayar setelah pembatalan';
+    case 'payment_review': return 'Perlu pemeriksaan';
+    default: return status;
   }
 }
 
@@ -2103,6 +2741,7 @@ class _StatusPill extends StatelessWidget {
   final bool active;
 
   const _StatusPill({
+    super.key,
     required this.label,
     required this.active,
   });

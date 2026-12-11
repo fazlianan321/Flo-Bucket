@@ -121,14 +121,69 @@ class _PaymentScreenState extends State<PaymentScreen> {
         );
       }
 
-      if (data['paymentStatus'] == 'paid') {
-        throw Exception('Pesanan ini sudah dibayar.');
-      }
-
       _orderData = data;
       _subtotal = subtotal;
       _shippingCost = shippingCost;
       _total = total;
+
+      final paymentStatus =
+          (data['paymentStatus'] ?? 'pending').toString().toLowerCase();
+      final orderStatus =
+          (data['orderStatus'] ?? '').toString().toLowerCase();
+
+      // Pesanan yang sudah dibayar atau dibatalkan tidak boleh membuat
+      // transaksi baru. Tetap tampilkan halaman agar statusnya terbaca.
+      if (paymentStatus == 'paid' ||
+          paymentStatus == 'cancelled' ||
+          orderStatus == 'cancelled' ||
+          paymentStatus == 'paid_after_cancellation' ||
+          paymentStatus == 'payment_review' ||
+          (orderStatus == 'processing' && paymentStatus != 'paid')) {
+        if (!mounted) return;
+        setState(() {
+          _isLoading = false;
+          _errorMessage = null;
+        });
+        return;
+      }
+
+      // Pulihkan instruksi transaksi yang sudah dibuat sebelumnya.
+      // Jadi pelanggan yang kembali dari halaman Duitku tidak perlu
+      // memilih metode pembayaran dan membuat transaksi dari awal.
+      final savedMethod = data['paymentMethod']?.toString();
+      final savedReference = data['duitkuReference']?.toString();
+      final hasSavedInstruction =
+          data['paymentGateway']?.toString().toLowerCase() == 'duitku' &&
+          savedReference != null &&
+          savedReference.isNotEmpty &&
+          (data['paymentUrl'] != null ||
+              data['qrString'] != null ||
+              data['vaNumber'] != null ||
+              data['paymentCode'] != null ||
+              data['appUrl'] != null);
+
+      if (paymentStatus == 'pending' && hasSavedInstruction) {
+        if (!mounted) return;
+        setState(() {
+          _selectedMethod = savedMethod;
+          _paymentResult = {
+            'success': true,
+            'reused': true,
+            'orderId': widget.orderId,
+            'reference': savedReference,
+            'paymentUrl': data['paymentUrl'],
+            'qrString': data['qrString'],
+            'vaNumber': data['vaNumber'],
+            'appUrl': data['appUrl'],
+            'paymentCode': data['paymentCode'],
+            'paymentAmount': total,
+            'paymentMethod': savedMethod,
+          };
+          _isLoading = false;
+          _errorMessage = null;
+        });
+        return;
+      }
 
       await _fetchPaymentMethods();
     } catch (e) {
@@ -183,10 +238,17 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
       if (!mounted) return;
 
+      final savedMethod = _orderData?['paymentMethod']?.toString();
+      final savedMethodStillAvailable = savedMethod != null &&
+          methods.any(
+            (method) => method['paymentMethod']?.toString() == savedMethod,
+          );
+
       setState(() {
         _paymentMethods = methods;
-        _selectedMethod =
-            methods.first['paymentMethod']?.toString();
+        _selectedMethod = savedMethodStillAvailable
+            ? savedMethod
+            : methods.first['paymentMethod']?.toString();
         _isLoading = false;
         _errorMessage = null;
       });
@@ -203,6 +265,20 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
   Future<void> _createPayment() async {
     if (_isCreatingPayment) return;
+
+    final currentStatus =
+        (_orderData?['paymentStatus'] ?? 'pending').toString().toLowerCase();
+    final currentOrderStatus =
+        (_orderData?['orderStatus'] ?? '').toString().toLowerCase();
+    if (currentStatus == 'paid' ||
+        currentStatus == 'cancelled' ||
+        currentStatus == 'paid_after_cancellation' ||
+        currentStatus == 'payment_review' ||
+        currentOrderStatus == 'cancelled' ||
+        (currentOrderStatus == 'processing' && currentStatus != 'paid')) {
+      _showMessage('Pesanan ini tidak dapat dibayar kembali.');
+      return;
+    }
 
     final selectedMethod = _selectedMethod;
 
@@ -264,7 +340,9 @@ class _PaymentScreenState extends State<PaymentScreen> {
   }
 
   Future<void> _openPaymentUrl() async {
-    final url = _paymentResult?['paymentUrl']?.toString();
+    final url = (_paymentResult?['paymentUrl'] ??
+            _paymentResult?['appUrl'])
+        ?.toString();
 
     if (url == null || url.isEmpty) {
       _showMessage(
@@ -794,7 +872,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
   Widget _paymentInstructions() {
     final result = _paymentResult!;
 
-    final paymentUrl = result['paymentUrl']?.toString();
+    final paymentUrl =
+        (result['paymentUrl'] ?? result['appUrl'])?.toString();
     final vaNumber = result['vaNumber']?.toString();
     final qrString = result['qrString']?.toString();
     final paymentCode = result['paymentCode']?.toString();
@@ -839,6 +918,12 @@ class _PaymentScreenState extends State<PaymentScreen> {
             ),
           ),
           const SizedBox(height: 16),
+          if (result['paymentMethod'] != null &&
+              result['paymentMethod'].toString().isNotEmpty)
+            _instructionValue(
+              'Metode Pembayaran',
+              result['paymentMethod'].toString(),
+            ),
           if (vaNumber != null && vaNumber.isNotEmpty)
             _instructionValue('Nomor Virtual Account', vaNumber),
           if (paymentCode != null && paymentCode.isNotEmpty)
@@ -922,60 +1007,80 @@ class _PaymentScreenState extends State<PaymentScreen> {
           .snapshots(),
       builder: (context, snapshot) {
         final data = snapshot.data?.data();
-        final status = data?['paymentStatus']?.toString() ?? 'pending';
+        if (data == null) return const SizedBox.shrink();
+
+        final status =
+            (data['paymentStatus'] ?? 'pending').toString().toLowerCase();
+        final orderStatus =
+            (data['orderStatus'] ?? '').toString().toLowerCase();
+
+        String? message;
+        Color color = AppColors.muted;
+        IconData icon = Icons.info_outline_rounded;
+        Color background = AppColors.background;
 
         if (status == 'paid') {
-          return Container(
-            width: double.infinity,
-            margin: const EdgeInsets.only(top: 14),
-            padding: const EdgeInsets.all(15),
-            decoration: BoxDecoration(
-              color: AppColors.green.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: const Row(
-              children: [
-                Icon(
-                  Icons.verified_rounded,
-                  color: AppColors.green,
-                ),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Pembayaran berhasil dikonfirmasi!',
-                    style: TextStyle(
-                      color: AppColors.green,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 12,
-                    ),
+          message = 'Pembayaran berhasil dikonfirmasi. Pesanan kamu sedang diproses.';
+          color = AppColors.green;
+          icon = Icons.verified_rounded;
+          background = AppColors.green.withValues(alpha: 0.10);
+        } else if (status == 'cancelled' || orderStatus == 'cancelled') {
+          message = 'Pesanan ini telah dibatalkan. Instruksi pembayaran tidak berlaku untuk pesanan ini.';
+          color = AppColors.error;
+          icon = Icons.cancel_outlined;
+          background = AppColors.error.withValues(alpha: 0.08);
+        } else if (status == 'paid_after_cancellation' ||
+            status == 'payment_review') {
+          message = 'Pembayaran terdeteksi setelah pesanan dibatalkan dan sedang menunggu pemeriksaan admin. Jangan melakukan pembayaran ulang.';
+          color = AppColors.error;
+          icon = Icons.warning_amber_rounded;
+          background = AppColors.error.withValues(alpha: 0.08);
+        } else if (orderStatus == 'processing' && status != 'paid') {
+          message = 'Pesanan sedang diproses dan tidak dapat dibayar ulang. Hubungi admin jika status ini tidak sesuai.';
+          color = AppColors.pinkDark;
+          icon = Icons.local_florist_rounded;
+          background = AppColors.pinkLight;
+        } else if (status == 'failed') {
+          message = 'Pembayaran sebelumnya gagal. Kamu dapat mencoba membuat transaksi baru.';
+          color = AppColors.error;
+          icon = Icons.error_outline_rounded;
+          background = AppColors.error.withValues(alpha: 0.08);
+        } else if (status == 'expired') {
+          message = 'Batas waktu pembayaran telah berakhir. Silakan buat transaksi pembayaran baru.';
+          color = AppColors.error;
+          icon = Icons.timer_off_outlined;
+          background = AppColors.error.withValues(alpha: 0.08);
+        }
+
+        if (message == null) return const SizedBox.shrink();
+
+        return Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(top: 14),
+          padding: const EdgeInsets.all(15),
+          decoration: BoxDecoration(
+            color: background,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: color, size: 21),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  message,
+                  style: TextStyle(
+                    color: color,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                    height: 1.5,
                   ),
                 ),
-              ],
-            ),
-          );
-        }
-
-        if (status == 'failed') {
-          return Container(
-            width: double.infinity,
-            margin: const EdgeInsets.only(top: 14),
-            padding: const EdgeInsets.all(15),
-            decoration: BoxDecoration(
-              color: AppColors.error.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: const Text(
-              'Pembayaran gagal. Silakan periksa status transaksi.',
-              style: TextStyle(
-                color: AppColors.error,
-                fontWeight: FontWeight.w700,
-                fontSize: 12,
               ),
-            ),
-          );
-        }
-
-        return const SizedBox.shrink();
+            ],
+          ),
+        );
       },
     );
   }
@@ -1098,7 +1203,15 @@ class _PaymentScreenState extends State<PaymentScreen> {
                         const SizedBox(height: 12),
                         _orderSummary(),
                         const SizedBox(height: 24),
-                        if (_paymentResult == null) ...[
+                        if (_paymentResult == null &&
+                            !['paid', 'cancelled', 'paid_after_cancellation', 'payment_review']
+                                .contains((_orderData?['paymentStatus'] ?? 'pending')
+                                    .toString().toLowerCase()) &&
+                            !['cancelled', 'processing'].contains(
+                              (_orderData?['orderStatus'] ?? '')
+                                  .toString()
+                                  .toLowerCase(),
+                            )) ...[
                           const Text(
                             'Pilih Metode Pembayaran',
                             style: TextStyle(
@@ -1138,9 +1251,18 @@ class _PaymentScreenState extends State<PaymentScreen> {
                                         color: Colors.white,
                                       ),
                                     )
-                                  : const Text(
-                                      'Lanjutkan Pembayaran',
-                                      style: TextStyle(
+                                  : Text(
+                                      ((_orderData?['paymentStatus'] ?? '')
+                                                  .toString()
+                                                  .toLowerCase() ==
+                                              'failed' ||
+                                          (_orderData?['paymentStatus'] ?? '')
+                                                  .toString()
+                                                  .toLowerCase() ==
+                                              'expired')
+                                          ? 'Coba Pembayaran Kembali'
+                                          : 'Lanjutkan Pembayaran',
+                                      style: const TextStyle(
                                         fontWeight: FontWeight.w800,
                                       ),
                                     ),
