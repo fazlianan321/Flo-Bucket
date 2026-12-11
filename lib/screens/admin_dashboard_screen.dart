@@ -2206,38 +2206,112 @@ class _OrderProgressStrip extends StatelessWidget {
     final activeIndex = switch (status) {
       'processing' => 1,
       'shipped' => 2,
-      'completed' => 3,
-      'delivered' => 3,
+      'completed' || 'delivered' => 3,
       _ => 0,
     };
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 15),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: AppColors.divider)),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.divider),
+      ),
       child: Row(
         children: List.generate(stages.length, (index) {
-          final active = index <= activeIndex;
           return Expanded(
-            child: Column(children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 420),
-                curve: Curves.easeOutCubic,
-                width: active ? 36 : 32,
-                height: active ? 36 : 32,
-                decoration: BoxDecoration(color: active ? AppColors.pinkDark : AppColors.background, shape: BoxShape.circle, border: Border.all(color: active ? AppColors.pinkDark : AppColors.divider)),
-                child: Icon(stages[index].$2, size: 16, color: active ? Colors.white : AppColors.muted),
-              ),
-              const SizedBox(height: 7),
-              AnimatedDefaultTextStyle(
-                duration: const Duration(milliseconds: 300),
-                style: TextStyle(color: active ? AppColors.pinkDark : AppColors.muted, fontSize: 8, fontWeight: active ? FontWeight.w900 : FontWeight.w600),
-                child: Text(stages[index].$1, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis),
-              ),
-            ]),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    children: [
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 450),
+                        curve: Curves.easeOutBack,
+                        width: index <= activeIndex ? 37 : 32,
+                        height: index <= activeIndex ? 37 : 32,
+                        decoration: BoxDecoration(
+                          color: index <= activeIndex
+                              ? AppColors.pinkDark
+                              : AppColors.background,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: index <= activeIndex
+                                ? AppColors.pinkDark
+                                : AppColors.divider,
+                          ),
+                        ),
+                        child: Icon(
+                          stages[index].$2,
+                          size: 16,
+                          color: index <= activeIndex
+                              ? Colors.white
+                              : AppColors.muted,
+                        ),
+                      ),
+                      const SizedBox(height: 7),
+                      AnimatedDefaultTextStyle(
+                        duration: const Duration(milliseconds: 300),
+                        style: TextStyle(
+                          color: index <= activeIndex
+                              ? AppColors.pinkDark
+                              : AppColors.muted,
+                          fontSize: 8,
+                          fontWeight: index == activeIndex
+                              ? FontWeight.w900
+                              : FontWeight.w600,
+                        ),
+                        child: Text(
+                          stages[index].$1,
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (index < stages.length - 1)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(
+                        bottom: 18,
+                        left: 2,
+                        right: 2,
+                      ),
+                      child: _AnimatedProgressConnector(
+                        active: index < activeIndex,
+                        moving: index == activeIndex && activeIndex < 3,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           );
         }),
       ),
     );
   }
+}
+
+class _AnimatedProgressConnector extends StatefulWidget {
+  final bool active;
+  final bool moving;
+  const _AnimatedProgressConnector({required this.active, required this.moving});
+  @override
+  State<_AnimatedProgressConnector> createState() => _AnimatedProgressConnectorState();
+}
+
+class _AnimatedProgressConnectorState extends State<_AnimatedProgressConnector> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 1250));
+  @override
+  void initState() { super.initState(); if (widget.moving) _controller.repeat(); }
+  @override
+  void didUpdateWidget(covariant _AnimatedProgressConnector oldWidget) { super.didUpdateWidget(oldWidget); if (widget.moving) { if (!_controller.isAnimating) _controller.repeat(); } else { _controller.stop(); _controller.value = 0; } }
+  @override
+  void dispose() { _controller.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(animation: _controller, builder: (_, __) => Container(height: 3, decoration: BoxDecoration(color: widget.active ? AppColors.pinkDark : AppColors.divider, borderRadius: BorderRadius.circular(9)), child: widget.moving ? Align(alignment: Alignment(-1 + 2 * _controller.value, 0), child: FractionallySizedBox(widthFactor: 0.35, child: Container(decoration: BoxDecoration(color: const Color(0xFFFFC6D0), borderRadius: BorderRadius.circular(9), boxShadow: const [BoxShadow(color: Color(0x66B87983), blurRadius: 5)])))) : null));
 }
 
 class _OrderChatPanel extends StatefulWidget {
@@ -2589,151 +2663,370 @@ Future<void> _addCategory(BuildContext context) async {
   });
 }
 
-class _ReportsPage extends StatelessWidget {
+enum _ReportPeriod { daily, weekly, monthly }
+
+class _ReportsPage extends StatefulWidget {
   const _ReportsPage();
+
+  @override
+  State<_ReportsPage> createState() => _ReportsPageState();
+}
+
+class _ReportsPageState extends State<_ReportsPage> {
+  _ReportPeriod _period = _ReportPeriod.daily;
+
+  DateTime? _date(dynamic value) {
+    if (value is Timestamp) return value.toDate();
+    if (value is DateTime) return value;
+    if (value is String) return DateTime.tryParse(value);
+    return null;
+  }
+
+  int _amount(Map<String, dynamic> data) {
+    final value = data['total'] ?? data['totalPrice'] ?? data['grandTotal'] ?? 0;
+    return value is num ? value.toInt() : int.tryParse(value.toString()) ?? 0;
+  }
+
+  bool _isPaid(Map<String, dynamic> data) {
+    final payment = (data['paymentStatus'] ?? '').toString().toLowerCase();
+    final status = (data['status'] ?? data['orderStatus'] ?? '').toString().toLowerCase();
+    return ['paid', 'success', 'settlement', 'completed'].contains(payment) ||
+        ['paid', 'success', 'settlement'].contains(status);
+  }
+
+  bool _isCancelled(Map<String, dynamic> data) {
+    final status = (data['status'] ?? data['orderStatus'] ?? '').toString().toLowerCase();
+    final payment = (data['paymentStatus'] ?? '').toString().toLowerCase();
+    return status == 'cancelled' || status == 'canceled' || payment == 'cancelled' || payment == 'canceled';
+  }
+
+  DateTime _startOfWeek(DateTime date) {
+    final day = DateTime(date.year, date.month, date.day);
+    return day.subtract(Duration(days: day.weekday - 1));
+  }
+
+  int _previousPeriodRevenue(List<QueryDocumentSnapshot<Map<String, dynamic>>> docs) {
+    final now = DateTime.now();
+    late DateTime start;
+    late DateTime end;
+    if (_period == _ReportPeriod.daily) {
+      final today = DateTime(now.year, now.month, now.day);
+      start = today.subtract(const Duration(days: 13));
+      end = today.subtract(const Duration(days: 6));
+    } else if (_period == _ReportPeriod.weekly) {
+      final thisWeek = _startOfWeek(now);
+      start = thisWeek.subtract(const Duration(days: 28));
+      end = thisWeek;
+    } else {
+      final thisMonth = DateTime(now.year, now.month, 1);
+      start = DateTime(now.year, now.month - 12, 1);
+      end = thisMonth;
+    }
+    var total = 0;
+    for (final doc in docs) {
+      final data = doc.data();
+      if (!_isPaid(data) || _isCancelled(data)) continue;
+      final date = _date(data['paidAt']) ?? _date(data['createdAt']);
+      if (date == null) continue;
+      if (!date.isBefore(start) && date.isBefore(end)) total += _amount(data);
+    }
+    return total;
+  }
+
+  List<_ReportBucket> _buildBuckets(List<QueryDocumentSnapshot<Map<String, dynamic>>> docs) {
+    final now = DateTime.now();
+    final List<_ReportBucket> buckets = [];
+    if (_period == _ReportPeriod.daily) {
+      for (var i = 6; i >= 0; i--) {
+        final d = DateTime(now.year, now.month, now.day).subtract(Duration(days: i));
+        buckets.add(_ReportBucket(d, '${d.day}/${d.month}', 0, 0));
+      }
+    } else if (_period == _ReportPeriod.weekly) {
+      final thisWeek = _startOfWeek(now);
+      for (var i = 3; i >= 0; i--) {
+        final d = thisWeek.subtract(Duration(days: 7 * i));
+        buckets.add(_ReportBucket(d, 'M${d.day}/${d.month}', 0, 0));
+      }
+    } else {
+      for (var i = 11; i >= 0; i--) {
+        final d = DateTime(now.year, now.month - i, 1);
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+        buckets.add(_ReportBucket(d, months[d.month - 1], 0, 0));
+      }
+    }
+    for (final doc in docs) {
+      final data = doc.data();
+      if (!_isPaid(data) || _isCancelled(data)) continue;
+      final date = _date(data['paidAt']) ?? _date(data['createdAt']);
+      if (date == null) continue;
+      for (final bucket in buckets) {
+        final match = _period == _ReportPeriod.daily
+            ? date.year == bucket.date.year && date.month == bucket.date.month && date.day == bucket.date.day
+            : _period == _ReportPeriod.weekly
+                ? _startOfWeek(date) == bucket.date
+                : date.year == bucket.date.year && date.month == bucket.date.month;
+        if (match) {
+          bucket.revenue += _amount(data);
+          bucket.orders++;
+          break;
+        }
+      }
+    }
+    return buckets;
+  }
+
+  String _money(int value) {
+    final raw = value.toString();
+    final out = StringBuffer();
+    for (var i = 0; i < raw.length; i++) {
+      out.write(raw[i]);
+      final remaining = raw.length - i - 1;
+      if (remaining > 0 && remaining % 3 == 0) out.write('.');
+    }
+    return 'Rp${out.toString()}';
+  }
 
   @override
   Widget build(BuildContext context) {
     return _AdminPage(
-      eyebrow: 'Business insights',
+      eyebrow: 'Business intelligence',
       title: 'Laporan Toko',
-      subtitle:
-          'Ringkasan transaksi yang tersimpan di database.',
+      subtitle: 'Pantau performa penjualan, pesanan, dan produk Flo Bucket secara realtime.',
       child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance
-            .collection('orders')
-            .snapshots(),
+        stream: FirebaseFirestore.instance.collection('orders').snapshots(),
         builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return const _InfoPanel(
-              text: 'Laporan tidak dapat dimuat.',
-            );
+          if (snapshot.hasError) return const _InfoPanel(text: 'Laporan tidak dapat dimuat. Periksa koneksi dan izin Firestore.');
+          if (!snapshot.hasData) return const _LoadingPanel();
+          final docs = snapshot.data!.docs;
+          final valid = docs.where((d) => !_isCancelled(d.data())).toList();
+          final paid = valid.where((d) => _isPaid(d.data())).toList();
+          final completed = valid.where((d) {
+            final status = (d.data()['status'] ?? d.data()['orderStatus'] ?? '').toString().toLowerCase();
+            return status == 'completed' || status == 'delivered' || status == 'selesai';
+          }).length;
+          final revenue = paid.fold<int>(0, (sum, d) => sum + _amount(d.data()));
+          final average = paid.isEmpty ? 0 : revenue ~/ paid.length;
+          final completion = paid.isEmpty ? 0.0 : completed / paid.length;
+          final buckets = _buildBuckets(docs);
+          final periodRevenue = buckets.fold<int>(0, (sum, bucket) => sum + bucket.revenue);
+          final previousRevenue = _previousPeriodRevenue(docs);
+          final comparison = previousRevenue == 0
+              ? (periodRevenue > 0 ? 'Mulai tercatat' : 'Belum ada transaksi')
+              : '${periodRevenue >= previousRevenue ? '+' : ''}${(((periodRevenue - previousRevenue) / previousRevenue) * 100).toStringAsFixed(1)}% dibanding periode sebelumnya';
+          final maxRevenue = buckets.fold<int>(0, (m, b) => b.revenue > m ? b.revenue : m);
+          final maxOrders = buckets.fold<int>(0, (m, b) => b.orders > m ? b.orders : m);
+          final statusCounts = <String, int>{'Menunggu': 0, 'Diproses': 0, 'Dikirim': 0, 'Selesai': 0};
+          final productCounts = <String, int>{};
+          var delivery = 0;
+          var pickup = 0;
+          for (final doc in paid) {
+            final data = doc.data();
+            final status = (data['status'] ?? data['orderStatus'] ?? '').toString().toLowerCase();
+            if (status == 'processing') { statusCounts['Diproses'] = statusCounts['Diproses']! + 1; }
+            else if (status == 'shipped') { statusCounts['Dikirim'] = statusCounts['Dikirim']! + 1; }
+            else if (status == 'completed' || status == 'delivered') { statusCounts['Selesai'] = statusCounts['Selesai']! + 1; }
+            else { statusCounts['Menunggu'] = statusCounts['Menunggu']! + 1; }
+            final method = (data['fulfillmentMethod'] ?? data['deliveryMethod'] ?? data['shippingMethod'] ?? '').toString().toLowerCase();
+            if (method.contains('pickup') || method.contains('pick up') || method.contains('ambil')) pickup++;
+            else if (method.isNotEmpty) delivery++;
+            final items = data['items'] ?? data['products'];
+            if (items is List) {
+              for (final raw in items) {
+                if (raw is Map) {
+                  final name = (raw['name'] ?? raw['productName'] ?? 'Produk').toString();
+                  final qty = raw['quantity'] is num ? (raw['quantity'] as num).toInt() : int.tryParse('${raw['quantity']}') ?? 1;
+                  productCounts[name] = (productCounts[name] ?? 0) + qty;
+                }
+              }
+            }
           }
-
-          if (!snapshot.hasData) {
-            return const _LoadingPanel();
-          }
-
-          var revenue = 0;
-var completed = 0;
-
-for (final doc in snapshot.data!.docs) {
-  final data = doc.data();
-
-  final status =
-      (data['status'] ?? '').toString().toLowerCase();
-
-  if (status == 'completed' || status == 'selesai') {
-    completed++;
-
-    final amount = data['total'] ??
-        data['totalPrice'] ??
-        data['grandTotal'] ??
-        0;
-
-    revenue += (amount as num).toInt();
-  }
-}
-
-          return Column(
-            children: [
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final count =
-                      constraints.maxWidth > 650 ? 2 : 1;
-
-                  return GridView.count(
-                    shrinkWrap: true,
-                    physics:
-                        const NeverScrollableScrollPhysics(),
-                    crossAxisCount: count,
-                    crossAxisSpacing: 14,
-                    mainAxisSpacing: 14,
-                    childAspectRatio:
-                        count == 1 ? 3.5 : 2.5,
-                    children: [
-                      _ReportMetric(
-                        label: 'Pendapatan pesanan selesai',
-                        value: formatRupiah(revenue),
-                        icon: Icons.payments_outlined,
-                      ),
-                      _ReportMetric(
-                        label: 'Pesanan selesai',
-                        value: '$completed',
-                        icon: Icons.task_alt_rounded,
-                      ),
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 14),
-              const _InfoPanel(
-                text: 'Laporan ini menghitung pesanan dengan status completed/selesai. Pastikan proses checkout menyimpan total transaksi pada field total, totalPrice, atau grandTotal.',
-              ),
-            ],
-          );
+          final topProducts = productCounts.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+          final maxProduct = topProducts.isEmpty ? 1 : topProducts.first.value;
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            LayoutBuilder(builder: (context, c) {
+              final columns = c.maxWidth > 900 ? 4 : c.maxWidth > 560 ? 2 : 1;
+              final cancelledCount = docs.where((d) => _isCancelled(d.data())).length;
+              final metrics = [
+                _AnalyticsMetric('Pendapatan terbayar', _money(revenue), Icons.account_balance_wallet_rounded, 'Akumulasi pembayaran berhasil', const Color(0xFFB87983), 0),
+                _AnalyticsMetric('Total pesanan', '${docs.length}', Icons.shopping_bag_rounded, '$cancelledCount pesanan dibatalkan', const Color(0xFF8C79B8), 1),
+                _AnalyticsMetric('Pembayaran berhasil', '${paid.length}', Icons.verified_rounded, 'Pesanan dengan pembayaran terkonfirmasi', const Color(0xFF6D9F91), 2),
+                _AnalyticsMetric('Rata-rata transaksi', _money(average), Icons.receipt_long_rounded, 'Nilai per pesanan terbayar', const Color(0xFFC49A5A), 3),
+                _AnalyticsMetric('Tingkat penyelesaian', '${(completion * 100).toStringAsFixed(1)}%', Icons.task_alt_rounded, '$completed dari ${paid.length} pesanan terbayar', const Color(0xFF6D9F91), 4),
+                _AnalyticsMetric('Pesanan dibatalkan', '$cancelledCount', Icons.cancel_outlined, 'Tidak dihitung sebagai pendapatan', const Color(0xFFB87983), 5),
+              ];
+              return GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: columns, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: columns == 1 ? 3.4 : columns == 2 ? 2.05 : 1.55, children: metrics.map((m) => _AnimatedAnalyticsCard(metric: m)).toList());
+            }),
+            const SizedBox(height: 20),
+            _AnalyticsPanel(title: 'Tren penjualan', subtitle: 'Pendapatan dan jumlah pesanan berdasarkan periode.', icon: Icons.show_chart_rounded, trailing: DropdownButtonHideUnderline(child: DropdownButton<_ReportPeriod>(value: _period, borderRadius: BorderRadius.circular(14), items: const [DropdownMenuItem(value: _ReportPeriod.daily, child: Text('7 Hari')), DropdownMenuItem(value: _ReportPeriod.weekly, child: Text('4 Minggu')), DropdownMenuItem(value: _ReportPeriod.monthly, child: Text('12 Bulan'))], onChanged: (v) { if (v != null) setState(() => _period = v); })), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [Container(width: 8, height: 8, decoration: const BoxDecoration(color: Color(0xFFB87983), shape: BoxShape.circle)), const SizedBox(width: 6), const Text('Pendapatan', style: TextStyle(fontSize: 10, color: AppColors.muted)), const SizedBox(width: 16), Container(width: 8, height: 8, decoration: const BoxDecoration(color: Color(0xFF8C79B8), shape: BoxShape.circle)), const SizedBox(width: 6), const Text('Jumlah pesanan', style: TextStyle(fontSize: 10, color: AppColors.muted))]),
+              const SizedBox(height: 12),
+              SizedBox(height: 205, width: double.infinity, child: _AnimatedReportChart(buckets: buckets, maxRevenue: maxRevenue, maxOrders: maxOrders)),
+              const SizedBox(height: 8),
+              Text('${_period == _ReportPeriod.daily ? 'Pergerakan harian dalam 7 hari terakhir' : _period == _ReportPeriod.weekly ? 'Rekap 4 minggu terakhir (dimulai Senin)' : 'Performa 12 bulan terakhir'} · $comparison', style: const TextStyle(color: AppColors.muted, fontSize: 9)),
+            ])),
+            const SizedBox(height: 14),
+            LayoutBuilder(builder: (context, c) {
+              final stacked = c.maxWidth < 680;
+              final statusPanel = _AnalyticsPanel(title: 'Komposisi pesanan', subtitle: 'Distribusi status seluruh pesanan aktif.', icon: Icons.donut_small_rounded, child: Column(children: statusCounts.entries.map((e) { final ratio = valid.isEmpty ? 0.0 : e.value / valid.length; return Padding(padding: const EdgeInsets.only(bottom: 12), child: Column(children: [Row(children: [Expanded(child: Text(e.key, style: const TextStyle(color: AppColors.text, fontSize: 10, fontWeight: FontWeight.w700))), Text('${e.value}', style: const TextStyle(color: AppColors.text, fontSize: 10, fontWeight: FontWeight.w900))]), const SizedBox(height: 6), ClipRRect(borderRadius: BorderRadius.circular(20), child: TweenAnimationBuilder<double>(tween: Tween(begin: 0, end: ratio), duration: const Duration(milliseconds: 1100), curve: Curves.easeOutCubic, builder: (_, v, __) => LinearProgressIndicator(value: v, minHeight: 7, backgroundColor: AppColors.background, valueColor: AlwaysStoppedAnimation<Color>([const Color(0xFFC49A5A), const Color(0xFFB87983), const Color(0xFF8C79B8), const Color(0xFF6D9F91)][statusCounts.keys.toList().indexOf(e.key)]))))])); }).toList()));
+              final fulfilmentPanel = _AnalyticsPanel(title: 'Metode pemenuhan', subtitle: 'Cara pelanggan menerima pesanannya.', icon: Icons.local_shipping_outlined, child: Row(children: [Expanded(child: _FulfilmentMetric(label: 'Delivery', value: delivery, icon: Icons.local_shipping_rounded, color: const Color(0xFF8C79B8))), const SizedBox(width: 10), Expanded(child: _FulfilmentMetric(label: 'Pick Up', value: pickup, icon: Icons.storefront_rounded, color: const Color(0xFF6D9F91)))]));
+              if (stacked) return Column(children: [statusPanel, const SizedBox(height: 14), fulfilmentPanel]);
+              return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: statusPanel), const SizedBox(width: 14), Expanded(child: fulfilmentPanel)]);
+            }),
+            const SizedBox(height: 14),
+            _AnalyticsPanel(title: 'Produk terlaris', subtitle: 'Diurutkan berdasarkan jumlah unit pada item pesanan.', icon: Icons.local_florist_rounded, child: topProducts.isEmpty ? const Text('Data item produk belum tersedia pada pesanan.', style: TextStyle(color: AppColors.muted, fontSize: 10)) : Column(children: topProducts.take(5).toList().asMap().entries.map((entry) { final rank = entry.key + 1; final item = entry.value; return Padding(padding: const EdgeInsets.only(bottom: 13), child: Row(children: [Container(width: 27, height: 27, alignment: Alignment.center, decoration: BoxDecoration(color: rank == 1 ? const Color(0xFFFFF0D8) : AppColors.background, borderRadius: BorderRadius.circular(9)), child: Text('$rank', style: TextStyle(color: rank == 1 ? const Color(0xFFB17B35) : AppColors.muted, fontSize: 10, fontWeight: FontWeight.w900))), const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(item.key, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.text, fontSize: 10, fontWeight: FontWeight.w800)), const SizedBox(height: 5), ClipRRect(borderRadius: BorderRadius.circular(20), child: TweenAnimationBuilder<double>(tween: Tween(begin: 0, end: item.value / maxProduct), duration: Duration(milliseconds: 700 + rank * 130), curve: Curves.easeOutCubic, builder: (_, v, __) => LinearProgressIndicator(value: v, minHeight: 5, backgroundColor: AppColors.background, valueColor: const AlwaysStoppedAnimation(Color(0xFFB87983)))))])), const SizedBox(width: 10), Text('${item.value} unit', style: const TextStyle(color: AppColors.pinkDark, fontSize: 9, fontWeight: FontWeight.w900))])); }).toList())),
+            const SizedBox(height: 14),
+            const Text('Catatan perhitungan: pendapatan menjumlahkan pesanan yang pembayarannya terkonfirmasi dan tidak dibatalkan. Grafik mengikuti waktu pembayaran (paidAt), dengan createdAt sebagai fallback. Data produk bergantung pada item yang tersimpan di setiap dokumen pesanan.', style: TextStyle(color: AppColors.muted, fontSize: 9, height: 1.6)),
+          ]);
         },
       ),
     );
   }
 }
 
-class _ReportMetric extends StatelessWidget {
+class _ReportBucket {
+  final DateTime date;
   final String label;
-  final String value;
-  final IconData icon;
+  int revenue;
+  int orders;
+  _ReportBucket(this.date, this.label, this.revenue, this.orders);
+}
 
-  const _ReportMetric({
-    required this.label,
-    required this.value,
-    required this.icon,
-  });
+class _AnalyticsMetric {
+  final String title, value, caption;
+  final IconData icon;
+  final Color color;
+  final int index;
+  const _AnalyticsMetric(this.title, this.value, this.icon, this.caption, this.color, this.index);
+}
+
+class _AnimatedAnalyticsCard extends StatelessWidget {
+  final _AnalyticsMetric metric;
+  const _AnimatedAnalyticsCard({required this.metric});
 
   @override
   Widget build(BuildContext context) {
-    return _Panel(
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: AppColors.pinkLight,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Icon(
-              icon,
-              color: AppColors.pinkDark,
-            ),
-          ),
-          const SizedBox(width: 13),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: const TextStyle(
-                    color: AppColors.muted,
-                    fontSize: 10,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  value,
-                  style: const TextStyle(
-                    color: AppColors.text,
-                    fontWeight: FontWeight.w900,
-                    fontSize: 17,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Duration(milliseconds: 720 + metric.index * 160),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, child) {
+        final Widget animatedChild;
+        switch (metric.index % 4) {
+          case 0:
+            animatedChild = Transform.scale(scale: 0.82 + 0.18 * value, child: child);
+            break;
+          case 1:
+            animatedChild = Transform.translate(offset: Offset(-26 * (1 - value), 0), child: child);
+            break;
+          case 2:
+            animatedChild = Transform.translate(offset: Offset(0, 24 * (1 - value)), child: child);
+            break;
+          default:
+            animatedChild = Transform.rotate(angle: -0.07 * (1 - value), child: Transform.scale(scale: 0.9 + 0.1 * value, child: child));
+        }
+        return Opacity(opacity: value.clamp(0.0, 1.0).toDouble(), child: animatedChild);
+      },
+      child: Container(
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(19),
+          border: Border.all(color: AppColors.divider),
+          boxShadow: [BoxShadow(color: metric.color.withValues(alpha: 0.07), blurRadius: 18, offset: const Offset(0, 7))],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Container(width: 36, height: 36, decoration: BoxDecoration(color: metric.color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)), child: Icon(metric.icon, color: metric.color, size: 18)),
+            const SizedBox(height: 9),
+            Text(metric.value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.text, fontSize: 17, fontWeight: FontWeight.w900)),
+            Text(metric.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.text, fontSize: 9, fontWeight: FontWeight.w800)),
+            Text(metric.caption, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.muted, fontSize: 8, height: 1.3)),
+          ],
+        ),
       ),
     );
   }
+}
+
+class _AnalyticsPanel extends StatelessWidget {
+  final String title, subtitle;
+  final IconData icon;
+  final Widget child;
+  final Widget? trailing;
+  const _AnalyticsPanel({required this.title, required this.subtitle, required this.icon, required this.child, this.trailing});
+  @override
+  Widget build(BuildContext context) => Container(width: double.infinity, padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: AppColors.divider), boxShadow: const [BoxShadow(color: Color(0x08000000), blurRadius: 16, offset: Offset(0, 5))]), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Row(children: [Container(width: 34, height: 34, decoration: BoxDecoration(color: AppColors.pinkLight, borderRadius: BorderRadius.circular(11)), child: Icon(icon, color: AppColors.pinkDark, size: 17)), const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: const TextStyle(color: AppColors.text, fontSize: 11, fontWeight: FontWeight.w900)), const SizedBox(height: 3), Text(subtitle, style: const TextStyle(color: AppColors.muted, fontSize: 8))])), if (trailing != null) trailing!]), const SizedBox(height: 16), child]));
+}
+
+class _AnimatedReportChart extends StatefulWidget {
+  final List<_ReportBucket> buckets;
+  final int maxRevenue, maxOrders;
+  const _AnimatedReportChart({required this.buckets, required this.maxRevenue, required this.maxOrders});
+  @override
+  State<_AnimatedReportChart> createState() => _AnimatedReportChartState();
+}
+
+class _AnimatedReportChartState extends State<_AnimatedReportChart> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500))..forward();
+  @override
+  void didUpdateWidget(covariant _AnimatedReportChart oldWidget) { super.didUpdateWidget(oldWidget); _controller.forward(from: 0); }
+  @override
+  void dispose() { _controller.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(animation: _controller, builder: (_, __) => CustomPaint(size: Size.infinite, painter: _ReportChartPainter(buckets: widget.buckets, progress: Curves.easeOutCubic.transform(_controller.value), maxRevenue: widget.maxRevenue, maxOrders: widget.maxOrders)));
+}
+
+class _ReportChartPainter extends CustomPainter {
+  final List<_ReportBucket> buckets;
+  final double progress;
+  final int maxRevenue, maxOrders;
+  _ReportChartPainter({required this.buckets, required this.progress, required this.maxRevenue, required this.maxOrders});
+  @override
+  void paint(Canvas canvas, Size size) {
+    const left = 8.0, right = 8.0, top = 12.0, bottom = 28.0;
+    final chart = Rect.fromLTRB(left, top, size.width - right, size.height - bottom);
+    final grid = Paint()..color = AppColors.divider.withValues(alpha: 0.75)..strokeWidth = 1;
+    for (var i = 0; i <= 4; i++) { final y = chart.top + chart.height * i / 4; canvas.drawLine(Offset(chart.left, y), Offset(chart.right, y), grid); }
+    if (buckets.isEmpty) return;
+    final maxR = maxRevenue <= 0 ? 1.0 : maxRevenue.toDouble();
+    final maxO = maxOrders <= 0 ? 1.0 : maxOrders.toDouble();
+    final points = <Offset>[];
+    for (var i = 0; i < buckets.length; i++) {
+      final x = buckets.length == 1 ? chart.center.dx : chart.left + chart.width * i / (buckets.length - 1);
+      final y = chart.bottom - (buckets[i].revenue / maxR) * chart.height * 0.88;
+      points.add(Offset(x, y));
+    }
+    final visible = ((points.length - 1) * progress).floor().clamp(0, points.length - 1).toInt();
+    final path = Path()..moveTo(points.first.dx, points.first.dy);
+    for (var i = 1; i <= visible; i++) { final mid = (points[i - 1].dx + points[i].dx) / 2; path.cubicTo(mid, points[i - 1].dy, mid, points[i].dy, points[i].dx, points[i].dy); }
+    if (visible < points.length - 1 && points.length > 1) { final t = ((points.length - 1) * progress) - visible; final p = Offset(points[visible].dx + (points[visible + 1].dx - points[visible].dx) * t, points[visible].dy + (points[visible + 1].dy - points[visible].dy) * t); path.lineTo(p.dx, p.dy); }
+    final area = Path.from(path)..lineTo(points[visible].dx, chart.bottom)..lineTo(points.first.dx, chart.bottom)..close();
+    canvas.drawPath(area, Paint()..shader = const LinearGradient(colors: [Color(0x35B87983), Color(0x00B87983)], begin: Alignment.topCenter, end: Alignment.bottomCenter).createShader(chart));
+    canvas.drawPath(path, Paint()..color = const Color(0xFFB87983)..style = PaintingStyle.stroke..strokeWidth = 2.8..strokeCap = StrokeCap.round);
+    for (var i = 0; i < buckets.length; i++) {
+      final x = buckets.length == 1 ? chart.center.dx : chart.left + chart.width * i / (buckets.length - 1);
+      final barHeight = (buckets[i].orders / maxO) * chart.height * 0.32 * progress;
+      final bar = RRect.fromRectAndRadius(Rect.fromLTWH(x - 4, chart.bottom - barHeight, 8, barHeight), const Radius.circular(5));
+      canvas.drawRRect(bar, Paint()..color = const Color(0x558C79B8));
+      if (i <= visible || progress >= 1) { canvas.drawCircle(points[i], 4.2, Paint()..color = Colors.white); canvas.drawCircle(points[i], 3, Paint()..color = const Color(0xFFB87983)); }
+      final tp = TextPainter(text: TextSpan(text: buckets[i].label, style: const TextStyle(color: AppColors.muted, fontSize: 8)), textDirection: TextDirection.ltr)..layout();
+      tp.paint(canvas, Offset(x - tp.width / 2, chart.bottom + 9));
+    }
+  }
+  @override
+  bool shouldRepaint(covariant _ReportChartPainter old) => old.progress != progress || old.buckets != buckets || old.maxRevenue != maxRevenue || old.maxOrders != maxOrders;
+}
+
+class _FulfilmentMetric extends StatelessWidget {
+  final String label;
+  final int value;
+  final IconData icon;
+  final Color color;
+  const _FulfilmentMetric({required this.label, required this.value, required this.icon, required this.color});
+  @override
+  Widget build(BuildContext context) => Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: color.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(15)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Icon(icon, color: color, size: 19), const SizedBox(height: 8), Text('$value', style: const TextStyle(color: AppColors.text, fontSize: 19, fontWeight: FontWeight.w900)), Text(label, style: const TextStyle(color: AppColors.muted, fontSize: 9, fontWeight: FontWeight.w700))]));
 }
 
 class _StatusPill extends StatelessWidget {
