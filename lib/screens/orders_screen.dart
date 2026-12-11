@@ -26,6 +26,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     'Belum Dibayar',
     'Diproses',
     'Dikirim',
+    'Siap Diambil',
     'Selesai',
     'Dibatalkan',
   ];
@@ -151,6 +152,22 @@ class _OrdersContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Total pesanan hanya menghitung transaksi yang pembayarannya berhasil.
+    // Pesanan belum dibayar dan pesanan yang dibatalkan tidak masuk hitungan.
+    final paidOrdersCount = orders.where((doc) {
+      final data = doc.data();
+      final payment = _paymentStatus(data);
+      final status = _orderStatus(data);
+      final cancelled = status == 'cancelled' ||
+          status == 'canceled' ||
+          payment == 'cancelled' ||
+          payment == 'canceled';
+      final paid = ['paid', 'success', 'settlement', 'completed']
+              .contains(payment) ||
+          ['paid', 'success', 'settlement'].contains(status);
+      return paid && !cancelled;
+    }).length;
+
     final unpaid = orders.where((doc) {
       final payment = _paymentStatus(doc.data());
       return payment == 'pending' ||
@@ -177,6 +194,8 @@ class _OrdersContent extends StatelessWidget {
           return status == 'processing';
         case 'Dikirim':
           return status == 'shipped';
+        case 'Siap Diambil':
+          return status == 'ready_for_pickup';
         case 'Selesai':
           return status == 'completed' || status == 'delivered';
         case 'Dibatalkan':
@@ -191,7 +210,7 @@ class _OrdersContent extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 35),
       children: [
         _OrdersHero(
-          total: orders.length,
+          total: paidOrdersCount,
           unpaid: unpaid,
           completed: completed,
         ),
@@ -232,7 +251,7 @@ class _OrdersContent extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
-                '${orders.length} Pesanan',
+                '$paidOrdersCount Pesanan',
                 style: const TextStyle(
                   color: AppColors.pinkDark,
                   fontSize: 10,
@@ -574,6 +593,7 @@ class _OrderCard extends StatelessWidget {
           'cancelled',
           'processing',
           'shipped',
+          'ready_for_pickup',
           'delivered',
           'completed',
           'payment_review',
@@ -1643,6 +1663,10 @@ class _TrackingTimeline extends StatelessWidget {
         paymentStatus == 'success' ||
         paymentStatus == 'settlement';
 
+    final method = (data['deliveryMethod'] ?? data['fulfillmentMethod'] ?? data['shippingMethod'] ?? '')
+        .toString().trim().toLowerCase().replaceAll('-', '_').replaceAll(' ', '_');
+    final isPickup = method == 'pickup' || method == 'pick_up' || method == 'self_pickup' || method == 'self_pick_up';
+
     final steps = [
       _TrackingStepData(
         title: 'Pesanan Dibuat',
@@ -1667,19 +1691,22 @@ class _TrackingTimeline extends StatelessWidget {
         active: paid && [
           'processing',
           'shipped',
+          'ready_for_pickup',
           'delivered',
           'completed',
         ].contains(orderStatus),
         date: _dateText(data['processingAt']),
       ),
       _TrackingStepData(
-        title: 'Dalam Pengiriman',
-        description: 'Pesanan telah diserahkan kepada driver/kurir.',
-        icon: Icons.local_shipping_rounded,
-        active: orderStatus == 'shipped' ||
+        title: isPickup ? 'Siap Diambil' : 'Dalam Pengiriman',
+        description: isPickup
+            ? 'Pesanan sudah siap. Silakan ambil langsung di toko Flo Bucket.'
+            : 'Pesanan telah diserahkan kepada driver/kurir.',
+        icon: isPickup ? Icons.storefront_rounded : Icons.local_shipping_rounded,
+        active: (isPickup ? orderStatus == 'ready_for_pickup' : orderStatus == 'shipped') ||
             orderStatus == 'delivered' ||
             orderStatus == 'completed',
-        date: _dateText(data['shippedAt']),
+        date: _dateText(isPickup ? (data['readyForPickupAt'] ?? data['readyAt']) : data['shippedAt']),
       ),
       _TrackingStepData(
         title: 'Pesanan Selesai',
@@ -1731,7 +1758,7 @@ class _TrackingTimeline extends StatelessWidget {
           Text(
             cancelled
                 ? 'Pesanan ini telah dibatalkan.'
-                : 'Status dan foto bukti dari toko akan diperbarui secara realtime.',
+                : 'Status pesanan akan diperbarui secara realtime.',
             style: const TextStyle(
               color: AppColors.muted,
               fontSize: 9,
@@ -1832,104 +1859,105 @@ class _TimelineItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = isActive ? AppColors.green : AppColors.textLight;
 
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 34,
-            child: Column(
-              children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 350),
-                  width: 31,
-                  height: 31,
-                  decoration: BoxDecoration(
-                    color: isActive
-                        ? AppColors.green.withValues(alpha: 0.12)
-                        : Colors.white,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: color.withValues(alpha: 0.45),
-                      width: 1.2,
-                    ),
-                  ),
-                  child: Icon(
-                    isActive ? Icons.check_rounded : step.icon,
-                    color: color,
-                    size: 16,
+    // Hindari IntrinsicHeight + Expanded pada Column. Kombinasi tersebut
+    // dapat memicu assertion layout ketika timeline berada di dalam ListView.
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 34,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 350),
+                width: 31,
+                height: 31,
+                decoration: BoxDecoration(
+                  color: isActive
+                      ? AppColors.green.withValues(alpha: 0.12)
+                      : Colors.white,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: color.withValues(alpha: 0.45),
+                    width: 1.2,
                   ),
                 ),
-                if (!isLast)
-                  Expanded(
-                    child: Container(
-                      width: 1.5,
-                      margin: const EdgeInsets.symmetric(vertical: 4),
-                      color: isActive
-                          ? AppColors.green.withValues(alpha: 0.4)
-                          : AppColors.divider,
+                child: Icon(
+                  isActive ? Icons.check_rounded : step.icon,
+                  color: color,
+                  size: 16,
+                ),
+              ),
+              if (!isLast)
+                Container(
+                  width: 1.5,
+                  height: 58,
+                  margin: const EdgeInsets.symmetric(vertical: 4),
+                  color: isActive
+                      ? AppColors.green.withValues(alpha: 0.4)
+                      : AppColors.divider,
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 11),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 19, top: 2),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        step.title,
+                        style: TextStyle(
+                          color: isActive ? AppColors.text : AppColors.muted,
+                          fontSize: 10,
+                          fontWeight:
+                              isCurrent ? FontWeight.w900 : FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (isCurrent)
+                      const Text(
+                        'TERKINI',
+                        style: TextStyle(
+                          color: AppColors.green,
+                          fontSize: 8,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.7,
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  step.description,
+                  style: const TextStyle(
+                    color: AppColors.muted,
+                    fontSize: 9,
+                    height: 1.5,
+                  ),
+                ),
+                if (step.date.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    step.date,
+                    style: const TextStyle(
+                      color: AppColors.roseGold,
+                      fontSize: 8,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
+                ],
               ],
             ),
           ),
-          const SizedBox(width: 11),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 19, top: 2),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          step.title,
-                          style: TextStyle(
-                            color: isActive ? AppColors.text : AppColors.muted,
-                            fontSize: 10,
-                            fontWeight: isCurrent ? FontWeight.w900 : FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                      if (isCurrent)
-                        const Text(
-                          'TERKINI',
-                          style: TextStyle(
-                            color: AppColors.green,
-                            fontSize: 8,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.7,
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    step.description,
-                    style: const TextStyle(
-                      color: AppColors.muted,
-                      fontSize: 9,
-                      height: 1.5,
-                    ),
-                  ),
-                  if (step.date.isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    Text(
-                      step.date,
-                      style: const TextStyle(
-                        color: AppColors.roseGold,
-                        fontSize: 8,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -2463,6 +2491,8 @@ String _orderStatusLabel(String status, String payment) {
       return 'Sedang Diproses';
     case 'shipped':
       return 'Dalam Pengiriman';
+    case 'ready_for_pickup':
+      return 'Siap Diambil';
     case 'delivered':
     case 'completed':
       return 'Selesai';
@@ -2487,6 +2517,7 @@ Color _orderStatusColor(String status, String payment) {
   switch (status) {
     case 'processing':
     case 'shipped':
+    case 'ready_for_pickup':
       return const Color(0xFF6485B5);
     case 'delivered':
     case 'completed':

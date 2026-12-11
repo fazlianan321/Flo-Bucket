@@ -520,11 +520,13 @@ class _OverviewPage extends StatelessWidget {
           const SizedBox(height: 25),
           LayoutBuilder(
             builder: (context, constraints) {
-              final columns = constraints.maxWidth >= 850
+              final columns = constraints.maxWidth >= 1080
                   ? 4
-                  : constraints.maxWidth >= 480
-                      ? 2
-                      : 1;
+                  : constraints.maxWidth >= 720
+                      ? 3
+                      : constraints.maxWidth >= 360
+                          ? 2
+                          : 1;
 
               return GridView.count(
                 crossAxisCount: columns,
@@ -532,7 +534,7 @@ class _OverviewPage extends StatelessWidget {
                 physics: const NeverScrollableScrollPhysics(),
                 crossAxisSpacing: 13,
                 mainAxisSpacing: 13,
-                childAspectRatio: columns == 1 ? 3.2 : 1.55,
+                childAspectRatio: columns == 1 ? 3.0 : columns == 2 ? 1.42 : 1.48,
                 children: [
                   _MetricCard(
                     title: 'Total Produk',
@@ -551,8 +553,17 @@ class _OverviewPage extends StatelessWidget {
                     stream: FirebaseFirestore.instance
                         .collection('orders')
                         .snapshots(),
-                    value: (s) => '${s.docs.length}',
-                    foot: 'Total pesanan masuk',
+                    value: (s) => '${s.docs.where((doc) {
+                      final data = doc.data();
+                      final payment = (data['paymentStatus'] ?? '').toString().toLowerCase();
+                      final status = (data['status'] ?? data['orderStatus'] ?? '').toString().toLowerCase();
+                      final cancelled = ['cancelled', 'canceled'].contains(status) ||
+                          ['cancelled', 'canceled'].contains(payment);
+                      final paid = ['paid', 'success', 'settlement', 'completed'].contains(payment) ||
+                          ['paid', 'success', 'settlement'].contains(status);
+                      return paid && !cancelled;
+                    }).length}',
+                    foot: 'Pembayaran berhasil · tidak termasuk batal',
                   ),
                   _MetricCard(
                     title: 'Pelanggan',
@@ -669,17 +680,35 @@ class _MetricCard extends StatelessWidget {
                   ),
                 ],
               ),
-              Text(
-                snapshot.hasError
-                    ? '—'
-                    : snapshot.hasData
-                        ? value(snapshot.data!)
-                        : '...',
-                style: const TextStyle(
-                  color: AppColors.text,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -.6,
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 520),
+                switchInCurve: Curves.easeOutBack,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, .22),
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: child,
+                  ),
+                ),
+                child: Text(
+                  snapshot.hasError
+                      ? '—'
+                      : snapshot.hasData
+                          ? value(snapshot.data!)
+                          : '...',
+                  key: ValueKey(snapshot.hasData && !snapshot.hasError
+                      ? value(snapshot.data!)
+                      : snapshot.hasError ? 'error' : 'loading'),
+                  style: const TextStyle(
+                    color: AppColors.text,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -.6,
+                  ),
                 ),
               ),
               Column(
@@ -1567,6 +1596,7 @@ class _OrdersPageState extends State<_OrdersPage> {
     'Perlu Diproses',
     'Diproses',
     'Dikirim',
+    'Siap Diambil',
     'Selesai',
     'Perlu Pemeriksaan',
     'Dibatalkan',
@@ -1601,6 +1631,7 @@ class _OrdersPageState extends State<_OrdersPage> {
       'Perlu Diproses' => paid && status == 'pending',
       'Diproses' => status == 'processing',
       'Dikirim' => status == 'shipped',
+      'Siap Diambil' => status == 'ready_for_pickup',
       'Selesai' => status == 'completed' || status == 'delivered',
       'Perlu Pemeriksaan' => review,
       'Dibatalkan' => cancelled,
@@ -1642,6 +1673,8 @@ class _OrdersPageState extends State<_OrdersPage> {
         counts['Belum Dibayar'] = counts['Belum Dibayar']! + 1;
       } else if (status == 'shipped') {
         counts['Dikirim'] = counts['Dikirim']! + 1;
+      } else if (status == 'ready_for_pickup') {
+        counts['Siap Diambil'] = counts['Siap Diambil']! + 1;
       } else if (status == 'completed' || status == 'delivered') {
         counts['Selesai'] = counts['Selesai']! + 1;
       } else if (status == 'processing') {
@@ -1952,7 +1985,7 @@ class _OrderDetailPageState extends State<_OrderDetailPage> {
     };
   }
 
-  Future<void> _showEditOrderDialog({required String currentStatus}) async {
+  Future<void> _showEditOrderDialog({required String currentStatus, required bool isPickup}) async {
     late String nextStatus;
     String title = '';
     String subtitle = '';
@@ -1966,12 +1999,15 @@ class _OrderDetailPageState extends State<_OrderDetailPage> {
         icon = Icons.inventory_2_rounded;
         break;
       case 'processing':
-        nextStatus = 'shipped';
-        title = 'Dikirim';
-        subtitle = 'Pesanan sudah diserahkan untuk pengiriman.';
-        icon = Icons.local_shipping_rounded;
+        nextStatus = isPickup ? 'ready_for_pickup' : 'shipped';
+        title = isPickup ? 'Siap Diambil' : 'Dikirim';
+        subtitle = isPickup
+            ? 'Pesanan sudah siap dan dapat diambil pelanggan di toko.'
+            : 'Pesanan sudah diserahkan untuk pengiriman.';
+        icon = isPickup ? Icons.storefront_rounded : Icons.local_shipping_rounded;
         break;
       case 'shipped':
+      case 'ready_for_pickup':
         nextStatus = 'completed';
         title = 'Selesai';
         subtitle = 'Tandai pesanan telah diterima pelanggan.';
@@ -2041,6 +2077,9 @@ class _OrderDetailPageState extends State<_OrderDetailPage> {
       } else if (targetStatus == 'shipped') {
         updates['shippedAt'] = FieldValue.serverTimestamp();
         updates['shippedBy'] = actor;
+      } else if (targetStatus == 'ready_for_pickup') {
+        updates['readyForPickupAt'] = FieldValue.serverTimestamp();
+        updates['readyForPickupBy'] = actor;
       } else if (targetStatus == 'completed') {
         updates['completedAt'] = FieldValue.serverTimestamp();
         updates['completedBy'] = actor;
@@ -2117,7 +2156,8 @@ class _OrderDetailPageState extends State<_OrderDetailPage> {
           final cancelled = status == 'cancelled' || payment == 'cancelled';
           final review = status == 'payment_review' || payment == 'payment_review' || payment == 'paid_after_cancellation' || data['adminAttentionRequired'] == true;
           final canManage = paid && !cancelled && !review;
-          final canChangeStatus = ['pending', 'processing', 'shipped'].contains(status);
+          final isPickup = _isPickupOrder(data);
+          final canChangeStatus = ['pending', 'processing', 'shipped', 'ready_for_pickup'].contains(status);
           final width = MediaQuery.sizeOf(context).width;
 
           return Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: ListView(padding: EdgeInsets.all(width < 600 ? 15 : 26), children: [
@@ -2139,7 +2179,7 @@ class _OrderDetailPageState extends State<_OrderDetailPage> {
               Text(formatRupiah(_int(data['total'] ?? data['totalPrice'] ?? data['grandTotal'])), style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
             ])),
             const SizedBox(height: 14),
-            _OrderProgressStrip(status: status),
+            _OrderProgressStrip(status: status, isPickup: isPickup),
             const SizedBox(height: 16),
             if (review) Container(margin: const EdgeInsets.only(bottom: 14), padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: const Color(0xFFFFF4E5), borderRadius: BorderRadius.circular(15), border: Border.all(color: const Color(0xFFE9C98E))), child: const Text('Pesanan ini memerlukan pemeriksaan pembayaran. Jangan ubah status operasional sebelum transaksi diverifikasi.', style: TextStyle(color: Color(0xFF875A20), fontSize: 10, height: 1.5, fontWeight: FontWeight.w700))),
             if (cancelled) Container(margin: const EdgeInsets.only(bottom: 14), padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: AppColors.error.withValues(alpha: .06), borderRadius: BorderRadius.circular(15)), child: Text('Pesanan dibatalkan. Alasan: ${_text(data['cancellationReason'], 'Tidak dicantumkan')}', style: const TextStyle(color: AppColors.error, fontSize: 10, fontWeight: FontWeight.w700))),
@@ -2171,7 +2211,7 @@ class _OrderDetailPageState extends State<_OrderDetailPage> {
                 const Text('Perbarui tahapan pesanan. Perubahan akan tersinkron otomatis ke halaman pelanggan.', style: TextStyle(color: AppColors.muted, fontSize: 10, height: 1.5)),
                 const SizedBox(height: 12),
                 SizedBox(width: double.infinity, height: 52, child: FilledButton.icon(
-                  onPressed: _isUpdating ? null : () => _showEditOrderDialog(currentStatus: status),
+                  onPressed: _isUpdating ? null : () => _showEditOrderDialog(currentStatus: status, isPickup: isPickup),
                   icon: _isUpdating ? const SizedBox(width: 17, height: 17, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.auto_awesome_rounded),
                   label: Text(_isUpdating ? 'Memperbarui status...' : 'Ubah Pesanan'),
                   style: FilledButton.styleFrom(backgroundColor: AppColors.pinkDark, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))),
@@ -2193,19 +2233,20 @@ class _OrderDetailPageState extends State<_OrderDetailPage> {
 
 class _OrderProgressStrip extends StatelessWidget {
   final String status;
-  const _OrderProgressStrip({required this.status});
+  final bool isPickup;
+  const _OrderProgressStrip({required this.status, required this.isPickup});
 
   @override
   Widget build(BuildContext context) {
     final stages = [
       ('Pesanan', Icons.receipt_long_rounded),
       ('Diproses', Icons.inventory_2_rounded),
-      ('Dikirim', Icons.local_shipping_rounded),
+      (isPickup ? 'Siap Diambil' : 'Dikirim', isPickup ? Icons.storefront_rounded : Icons.local_shipping_rounded),
       ('Selesai', Icons.check_circle_rounded),
     ];
     final activeIndex = switch (status) {
       'processing' => 1,
-      'shipped' => 2,
+      'shipped' || 'ready_for_pickup' => 2,
       'completed' || 'delivered' => 3,
       _ => 0,
     };
@@ -2424,11 +2465,18 @@ class _OrderChatPanelState extends State<_OrderChatPanel> {
   }
 }
 
+bool _isPickupOrder(Map<String, dynamic> data) {
+  final method = (data['fulfillmentMethod'] ?? data['deliveryMethod'] ?? data['shippingMethod'] ?? '')
+      .toString().trim().toLowerCase();
+  return method.contains('pickup') || method.contains('pick up') || method.contains('ambil');
+}
+
 String _adminOrderStatusLabel(String status) {
   switch (status) {
     case 'pending': return 'Menunggu diproses';
     case 'processing': return 'Sedang diproses';
     case 'shipped': return 'Dalam pengiriman';
+    case 'ready_for_pickup': return 'Siap diambil';
     case 'completed':
     case 'delivered':
     case 'selesai': return 'Selesai';
@@ -2800,7 +2848,7 @@ class _ReportsPageState extends State<_ReportsPage> {
           final docs = snapshot.data!.docs;
           final valid = docs.where((d) => !_isCancelled(d.data())).toList();
           final paid = valid.where((d) => _isPaid(d.data())).toList();
-          final completed = valid.where((d) {
+          final completed = paid.where((d) {
             final status = (d.data()['status'] ?? d.data()['orderStatus'] ?? '').toString().toLowerCase();
             return status == 'completed' || status == 'delivered' || status == 'selesai';
           }).length;
@@ -2815,7 +2863,7 @@ class _ReportsPageState extends State<_ReportsPage> {
               : '${periodRevenue >= previousRevenue ? '+' : ''}${(((periodRevenue - previousRevenue) / previousRevenue) * 100).toStringAsFixed(1)}% dibanding periode sebelumnya';
           final maxRevenue = buckets.fold<int>(0, (m, b) => b.revenue > m ? b.revenue : m);
           final maxOrders = buckets.fold<int>(0, (m, b) => b.orders > m ? b.orders : m);
-          final statusCounts = <String, int>{'Menunggu': 0, 'Diproses': 0, 'Dikirim': 0, 'Selesai': 0};
+          final statusCounts = <String, int>{'Menunggu': 0, 'Diproses': 0, 'Dikirim': 0, 'Siap Diambil': 0, 'Selesai': 0};
           final productCounts = <String, int>{};
           var delivery = 0;
           var pickup = 0;
@@ -2824,6 +2872,7 @@ class _ReportsPageState extends State<_ReportsPage> {
             final status = (data['status'] ?? data['orderStatus'] ?? '').toString().toLowerCase();
             if (status == 'processing') { statusCounts['Diproses'] = statusCounts['Diproses']! + 1; }
             else if (status == 'shipped') { statusCounts['Dikirim'] = statusCounts['Dikirim']! + 1; }
+            else if (status == 'ready_for_pickup') { statusCounts['Siap Diambil'] = statusCounts['Siap Diambil']! + 1; }
             else if (status == 'completed' || status == 'delivered') { statusCounts['Selesai'] = statusCounts['Selesai']! + 1; }
             else { statusCounts['Menunggu'] = statusCounts['Menunggu']! + 1; }
             final method = (data['fulfillmentMethod'] ?? data['deliveryMethod'] ?? data['shippingMethod'] ?? '').toString().toLowerCase();
@@ -2844,17 +2893,31 @@ class _ReportsPageState extends State<_ReportsPage> {
           final maxProduct = topProducts.isEmpty ? 1 : topProducts.first.value;
           return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             LayoutBuilder(builder: (context, c) {
-              final columns = c.maxWidth > 900 ? 4 : c.maxWidth > 560 ? 2 : 1;
+              final columns = c.maxWidth >= 1120
+                  ? 4
+                  : c.maxWidth >= 760
+                      ? 3
+                      : c.maxWidth >= 360
+                          ? 2
+                          : 1;
               final cancelledCount = docs.where((d) => _isCancelled(d.data())).length;
               final metrics = [
                 _AnalyticsMetric('Pendapatan terbayar', _money(revenue), Icons.account_balance_wallet_rounded, 'Akumulasi pembayaran berhasil', const Color(0xFFB87983), 0),
-                _AnalyticsMetric('Total pesanan', '${docs.length}', Icons.shopping_bag_rounded, '$cancelledCount pesanan dibatalkan', const Color(0xFF8C79B8), 1),
+                _AnalyticsMetric('Total pesanan', '${paid.length}', Icons.shopping_bag_rounded, 'Hanya pesanan dengan pembayaran berhasil', const Color(0xFF8C79B8), 1),
                 _AnalyticsMetric('Pembayaran berhasil', '${paid.length}', Icons.verified_rounded, 'Pesanan dengan pembayaran terkonfirmasi', const Color(0xFF6D9F91), 2),
                 _AnalyticsMetric('Rata-rata transaksi', _money(average), Icons.receipt_long_rounded, 'Nilai per pesanan terbayar', const Color(0xFFC49A5A), 3),
                 _AnalyticsMetric('Tingkat penyelesaian', '${(completion * 100).toStringAsFixed(1)}%', Icons.task_alt_rounded, '$completed dari ${paid.length} pesanan terbayar', const Color(0xFF6D9F91), 4),
                 _AnalyticsMetric('Pesanan dibatalkan', '$cancelledCount', Icons.cancel_outlined, 'Tidak dihitung sebagai pendapatan', const Color(0xFFB87983), 5),
               ];
-              return GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: columns, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: columns == 1 ? 3.4 : columns == 2 ? 2.05 : 1.55, children: metrics.map((m) => _AnimatedAnalyticsCard(metric: m)).toList());
+              return GridView.count(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                crossAxisCount: columns,
+                crossAxisSpacing: 12,
+                mainAxisSpacing: 12,
+                childAspectRatio: columns == 1 ? 3.15 : columns == 2 ? 1.48 : 1.42,
+                children: metrics.map((m) => _AnimatedAnalyticsCard(metric: m)).toList(),
+              );
             }),
             const SizedBox(height: 20),
             _AnalyticsPanel(title: 'Tren penjualan', subtitle: 'Pendapatan dan jumlah pesanan berdasarkan periode.', icon: Icons.show_chart_rounded, trailing: DropdownButtonHideUnderline(child: DropdownButton<_ReportPeriod>(value: _period, borderRadius: BorderRadius.circular(14), items: const [DropdownMenuItem(value: _ReportPeriod.daily, child: Text('7 Hari')), DropdownMenuItem(value: _ReportPeriod.weekly, child: Text('4 Minggu')), DropdownMenuItem(value: _ReportPeriod.monthly, child: Text('12 Bulan'))], onChanged: (v) { if (v != null) setState(() => _period = v); })), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
