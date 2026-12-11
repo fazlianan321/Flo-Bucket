@@ -38,7 +38,12 @@ class FloMapPicker extends StatefulWidget {
 }
 
 class _FloMapPickerState extends State<FloMapPicker> {
-  static const LatLng _lampungCenter = LatLng(-5.3971, 105.2668);
+  static const LatLng _lampungCenter = LatLng(-5.357096727039932, 105.2775650812426);
+
+static const LatLng _storeLocation = LatLng(
+  -5.357096727039932,
+  105.2775650812426,
+);
 
   final MapController _mapController = MapController();
   final TextEditingController _searchController =
@@ -64,28 +69,36 @@ class _FloMapPickerState extends State<FloMapPicker> {
   int _reverseRequestId = 0;
 
   @override
-  void initState() {
-    super.initState();
+void initState() {
+  super.initState();
 
-    _selectedAddress = widget.initialAddress.trim();
+  _selectedAddress = widget.initialAddress.trim();
+  _searchController.text = _selectedAddress;
+
+  // Lokasi pickup toko Flo Bucket dikunci.
+  if (widget.fixedLocation) {
+    _center = _storeLocation;
+    _hasResolvedLocation = true;
+
+    _selectedAddress = widget.initialAddress.trim().isNotEmpty
+        ? widget.initialAddress.trim()
+        : 'Lokasi Toko Flo Bucket';
+
     _searchController.text = _selectedAddress;
+  } else if (widget.initialLatitude != null &&
+      widget.initialLongitude != null) {
+    _center = LatLng(
+      widget.initialLatitude!,
+      widget.initialLongitude!,
+    );
 
-    if (widget.initialLatitude != null &&
-        widget.initialLongitude != null) {
-      _center = LatLng(
-        widget.initialLatitude!,
-        widget.initialLongitude!,
-      );
-
-      _hasResolvedLocation = true;
-    }
-
-    if (_selectedAddress.isNotEmpty && !_hasResolvedLocation) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _resolveInitialAddress();
-      });
-    }
+    _hasResolvedLocation = true;
+  } else if (_selectedAddress.isNotEmpty) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _resolveInitialAddress();
+    });
   }
+}
 
   // =========================================================
   // INITIAL ADDRESS
@@ -906,13 +919,13 @@ class _FloMapPickerState extends State<FloMapPicker> {
                       : InteractiveFlag.all,
                 ),
                 onMapReady: () {
-                  _mapReady = true;
+  _mapReady = true;
 
-                  _moveMap(
-                    _center,
-                    _hasResolvedLocation ? 16 : 13,
-                  );
-                },
+  _moveMap(
+    widget.fixedLocation ? _storeLocation : _center,
+    _hasResolvedLocation ? 16 : 13,
+  );
+},
                 onPositionChanged: _onMapPositionChanged,
               ),
               children: [

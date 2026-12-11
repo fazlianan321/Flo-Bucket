@@ -2,8 +2,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-
+import 'payment_screen.dart';
 import '../services/cart_service.dart';
+import '../services/route_distance_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/currency_formatter.dart';
 import '../widgets/flo_map_picker.dart';
@@ -19,6 +20,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   static const String _storeAddress =
       'Jl. Turi Raya, Tj. Senang, Kec. Tj. Senang, '
       'Kota Bandar Lampung, Lampung 35135';
+
+  static const double _storeLatitude = -5.357096727039932;
+  static const double _storeLongitude = 105.2775650812426;
+
+  static const int _baseFare = 5000;
+  static const int _farePerKm = 2000;
 
   final _formKey = GlobalKey<FormState>();
 
@@ -39,7 +46,21 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   double? _selectedLatitude;
   double? _selectedLongitude;
 
+  double? _shippingDistanceKm;
+  int _shippingCost = 0;
+
+  bool _isCalculatingShipping = false;
+  String? _shippingError;
+
+  int _shippingRequestId = 0;
+
   bool get _isPickup => _deliveryMethod == 'pickup';
+
+  int get _currentShippingCost =>
+      _isPickup ? 0 : _shippingCost;
+
+  int get _currentTotal =>
+      CartService.instance.totalPrice + _currentShippingCost;
 
   @override
   void initState() {
@@ -91,8 +112,17 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _errorMessage = 'Gagal memuat profil pelanggan.';
     }
 
-    if (mounted) {
-      setState(() => _isLoading = false);
+    if (!mounted) return;
+
+    setState(() => _isLoading = false);
+
+    if (!_isPickup &&
+        _selectedLatitude != null &&
+        _selectedLongitude != null) {
+      _calculateShippingQuote(
+        latitude: _selectedLatitude!,
+        longitude: _selectedLongitude!,
+      );
     }
   }
 
@@ -115,14 +145,29 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _selectedLatitude = latitude;
       _selectedLongitude = longitude;
     });
+
+    if (!_isPickup) {
+      _calculateShippingQuote(
+        latitude: latitude,
+        longitude: longitude,
+      );
+    }
   }
 
   void _onMapLocationCleared() {
     if (!mounted) return;
 
+    _shippingRequestId++;
+
     setState(() {
       _selectedLatitude = null;
       _selectedLongitude = null;
+
+      _shippingDistanceKm = null;
+      _shippingCost = 0;
+
+      _isCalculatingShipping = false;
+      _shippingError = null;
 
       if (!_isPickup) {
         _addressController.clear();
@@ -131,227 +176,348 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   // ============================================================
+  // AUTOMATIC SHIPPING CALCULATION
+  // ============================================================
+
+  Future<void> _calculateShippingQuote({
+    required double latitude,
+    required double longitude,
+  }) async {
+    if (_isPickup) return;
+
+    final requestId = ++_shippingRequestId;
+
+    setState(() {
+      _isCalculatingShipping = true;
+      _shippingError = null;
+      _shippingDistanceKm = null;
+      _shippingCost = 0;
+    });
+
+    try {
+      final distance = await RouteDistanceService.calculateDistanceKm(
+        originLatitude: _storeLatitude,
+        originLongitude: _storeLongitude,
+        destinationLatitude: latitude,
+        destinationLongitude: longitude,
+      );
+
+      if (!mounted ||
+          requestId != _shippingRequestId ||
+          _isPickup) {
+        return;
+      }
+
+      final cost =
+          RouteDistanceService.calculateShippingCost(distance);
+
+      setState(() {
+        _shippingDistanceKm = distance;
+        _shippingCost = cost;
+        _shippingError = null;
+        _isCalculatingShipping = false;
+      });
+    } catch (e) {
+      if (!mounted || requestId != _shippingRequestId) return;
+
+      setState(() {
+        _shippingDistanceKm = null;
+        _shippingCost = 0;
+        _shippingError =
+            'Jarak belum berhasil dihitung. '
+            'Periksa koneksi atau pilih ulang lokasi.';
+        _isCalculatingShipping = false;
+      });
+    }
+  }
+
+  // ============================================================
   // SUBMIT CHECKOUT
   // ============================================================
 
-  Future<void> _submitCheckout() async {
-    if (_isSubmitting) return;
+  
+Future<void> _submitCheckout() async {
+  if (_isSubmitting) return;
 
-    if (!_formKey.currentState!.validate()) return;
+  if (!_formKey.currentState!.validate()) return;
 
-    final user = FirebaseAuth.instance.currentUser;
-    final cart = CartService.instance;
+  final user = FirebaseAuth.instance.currentUser;
+  final cart = CartService.instance;
 
-    if (user == null) {
-      _showMessage('Silakan login terlebih dahulu.');
-      return;
-    }
+  if (user == null) {
+    _showMessage('Silakan login terlebih dahulu.');
+    return;
+  }
 
-    if (cart.isEmpty) {
-      _showMessage('Keranjang kamu masih kosong.');
-      return;
-    }
+  if (!user.emailVerified) {
+    _showMessage(
+      'Email belum diverifikasi. Silakan verifikasi email terlebih dahulu.',
+    );
+    return;
+  }
 
-    if (!_isPickup &&
-        _addressController.text.trim().length < 10) {
-      _showMessage(
-        'Pilih alamat dari pencarian atau tentukan lokasi pada peta.',
-      );
-      return;
-    }
+  if (cart.isEmpty) {
+    _showMessage('Keranjang kamu masih kosong.');
+    return;
+  }
 
-    if (_selectedLatitude == null ||
-        _selectedLongitude == null) {
-      _showMessage(
-        _isPickup
-            ? 'Lokasi toko belum berhasil ditemukan. '
-                'Periksa alamat toko dan koneksi internet.'
-            : 'Tentukan lokasi pengiriman pada peta terlebih dahulu.',
-      );
-      return;
-    }
+  if (!_isPickup &&
+      _addressController.text.trim().length < 10) {
+    _showMessage(
+      'Pilih alamat dari pencarian atau tentukan lokasi pada peta.',
+    );
+    return;
+  }
 
-    setState(() => _isSubmitting = true);
+  if (_selectedLatitude == null ||
+      _selectedLongitude == null) {
+    _showMessage(
+      'Tentukan lokasi pada peta terlebih dahulu.',
+    );
+    return;
+  }
 
-    try {
-      final db = FirebaseFirestore.instance;
-      final orderRef = db.collection('orders').doc();
+  if (!_isPickup && _isCalculatingShipping) {
+    _showMessage('Sedang menghitung ongkir. Tunggu sebentar.');
+    return;
+  }
 
-      final customerName = _nameController.text.trim();
-      final customerPhone = _phoneController.text.trim();
+  if (!_isPickup && _shippingDistanceKm == null) {
+    _showMessage(
+      _shippingError ??
+          'Ongkir belum berhasil dihitung. Silakan pilih ulang lokasi.',
+    );
+    return;
+  }
 
-      final deliveryAddress =
-          _isPickup ? _storeAddress : _addressController.text.trim();
+  setState(() => _isSubmitting = true);
 
-      final deliveryMethod = _deliveryMethod;
+  try {
+    final db = FirebaseFirestore.instance;
+    final orderRef = db.collection('orders').doc();
 
-      // Biaya delivery belum dihitung pada tahap ini.
-      // Pick Up tetap gratis.
-      const shippingCost = 0;
+    final customerName = _nameController.text.trim();
+    final customerPhone = _phoneController.text.trim();
 
-      final latitude = _selectedLatitude!;
-      final longitude = _selectedLongitude!;
+    final deliveryAddress =
+        _isPickup ? _storeAddress : _addressController.text.trim();
 
-      await db.runTransaction((transaction) async {
-        final productRefs = cart.items.map((item) {
-          final documentId =
-              item.product.documentId ?? 'legacy_${item.product.id}';
+    final deliveryMethod = _deliveryMethod;
+    final shippingCost = _currentShippingCost;
 
-          return db.collection('products').doc(documentId);
-        }).toList();
+    final distanceKm =
+        _isPickup ? 0.0 : _shippingDistanceKm!;
 
-        final productSnapshots =
-            <DocumentSnapshot<Map<String, dynamic>>>[];
+    final latitude =
+        _isPickup ? _storeLatitude : _selectedLatitude!;
 
-        // Semua pembacaan dokumen dilakukan sebelum penulisan.
-        for (final ref in productRefs) {
-          productSnapshots.add(await transaction.get(ref));
-        }
+    final longitude =
+        _isPickup ? _storeLongitude : _selectedLongitude!;
 
-        int subtotal = 0;
-        final orderItems = <Map<String, dynamic>>[];
+    int savedSubtotal = 0;
 
-        for (var i = 0; i < cart.items.length; i++) {
-          final item = cart.items[i];
-          final snapshot = productSnapshots[i];
+    await db.runTransaction((transaction) async {
+      final productRefs = cart.items.map((item) {
+        final documentId =
+            item.product.documentId ?? 'legacy_${item.product.id}';
 
-          if (!snapshot.exists) {
-            throw Exception(
-              'Produk ${item.product.name} tidak ditemukan.',
-            );
-          }
+        return db.collection('products').doc(documentId);
+      }).toList();
 
-          final productData = snapshot.data()!;
+      final productSnapshots =
+          <DocumentSnapshot<Map<String, dynamic>>>[];
 
-          final isActive = productData['isActive'] as bool? ?? true;
-          final stock =
-              (productData['stock'] as num?)?.toInt() ?? 0;
-          final currentPrice =
-              (productData['price'] as num?)?.toInt() ?? 0;
-
-          if (!isActive) {
-            throw Exception(
-              'Produk ${item.product.name} sudah tidak tersedia.',
-            );
-          }
-
-          if (stock < item.quantity) {
-            throw Exception(
-              'Stok ${item.product.name} tidak mencukupi. '
-              'Stok tersedia: $stock.',
-            );
-          }
-
-          if (currentPrice <= 0) {
-            throw Exception('Harga produk tidak valid.');
-          }
-
-          final itemTotal = currentPrice * item.quantity;
-          subtotal += itemTotal;
-
-          orderItems.add({
-            'productId':
-                (productData['id'] as num?)?.toInt() ??
-                    item.product.id,
-            'productDocumentId': snapshot.id,
-            'name': productData['name']?.toString() ??
-                item.product.name,
-            'image': productData['image']?.toString() ?? '',
-            'category': productData['category']?.toString() ?? '',
-            'price': currentPrice,
-            'quantity': item.quantity,
-            'subtotal': itemTotal,
-          });
-        }
-
-        final total = subtotal + shippingCost;
-
-        transaction.set(orderRef, {
-          'userId': user.uid,
-          'orderNumber': orderRef.id,
-
-          'customerName': customerName,
-          'customerEmail': user.email ?? '',
-          'phone': customerPhone,
-          'note': _noteController.text.trim(),
-
-          'deliveryMethod': deliveryMethod,
-
-          'address': deliveryAddress,
-          'addressType': _isPickup ? 'Toko' : _addressType,
-
-          'pickupAddress': _isPickup ? _storeAddress : null,
-          'deliveryAddress': _isPickup ? null : deliveryAddress,
-
-          'latitude': latitude,
-          'longitude': longitude,
-
-          'items': orderItems,
-          'subtotal': subtotal,
-          'shippingCost': shippingCost,
-          'shippingCostStatus':
-              _isPickup ? 'free' : 'pending_confirmation',
-          'total': total,
-
-          'orderStatus': 'pending',
-          'paymentStatus': 'pending',
-          'paymentMethod': null,
-          'paymentGateway': null,
-
-          'createdAt': FieldValue.serverTimestamp(),
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
-      });
-
-      // Simpan informasi profil pelanggan.
-      if (_saveAddress) {
-        try {
-          final profileData = <String, dynamic>{
-            'name': customerName,
-            'phone': customerPhone,
-            'updatedAt': FieldValue.serverTimestamp(),
-          };
-
-          if (!_isPickup) {
-            profileData['address'] = deliveryAddress;
-            profileData['addressType'] = _addressType;
-            profileData['latitude'] = latitude;
-            profileData['longitude'] = longitude;
-          }
-
-          await db
-              .collection('users')
-              .doc(user.uid)
-              .set(profileData, SetOptions(merge: true));
-        } catch (_) {
-          // Pesanan tetap berhasil meskipun profil gagal disimpan.
-        }
+      for (final ref in productRefs) {
+        productSnapshots.add(await transaction.get(ref));
       }
 
-      cart.clear();
+      int subtotal = 0;
+      final orderItems = <Map<String, dynamic>>[];
 
-      if (!mounted) return;
+      for (var i = 0; i < cart.items.length; i++) {
+        final item = cart.items[i];
+        final snapshot = productSnapshots[i];
 
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => _OrderCreatedScreen(
-            orderId: orderRef.id,
-            deliveryMethod: deliveryMethod,
-          ),
-        ),
-      );
-    } catch (e) {
-      if (mounted) {
-        _showMessage(
-          e.toString().replaceFirst('Exception: ', ''),
+        if (!snapshot.exists) {
+          throw Exception(
+            'Produk ${item.product.name} tidak ditemukan.',
+          );
+        }
+
+        final productData = snapshot.data()!;
+
+        final isActive =
+            productData['isActive'] as bool? ?? true;
+
+        final stock =
+            (productData['stock'] as num?)?.toInt() ?? 0;
+
+        final currentPrice =
+            (productData['price'] as num?)?.toInt() ?? 0;
+
+        if (!isActive) {
+          throw Exception(
+            'Produk ${item.product.name} sudah tidak tersedia.',
+          );
+        }
+
+        if (stock < item.quantity) {
+          throw Exception(
+            'Stok ${item.product.name} tidak mencukupi. '
+            'Stok tersedia: $stock.',
+          );
+        }
+
+        if (currentPrice <= 0) {
+          throw Exception('Harga produk tidak valid.');
+        }
+
+        final itemTotal = currentPrice * item.quantity;
+        subtotal += itemTotal;
+
+        orderItems.add({
+          'productId':
+              (productData['id'] as num?)?.toInt() ??
+                  item.product.id,
+          'productDocumentId': snapshot.id,
+          'name': productData['name']?.toString() ??
+              item.product.name,
+          'image': productData['image']?.toString() ?? '',
+          'category': productData['category']?.toString() ?? '',
+          'price': currentPrice,
+          'quantity': item.quantity,
+          'subtotal': itemTotal,
+        });
+      }
+
+      savedSubtotal = subtotal;
+
+      final total = subtotal + shippingCost;
+
+      if (total < 10000) {
+        throw Exception(
+          'Minimal transaksi Duitku adalah Rp10.000.',
         );
       }
-    } finally {
-      if (mounted) {
-        setState(() => _isSubmitting = false);
+
+      transaction.set(orderRef, {
+        'userId': user.uid,
+        'orderNumber': orderRef.id,
+
+        'customerName': customerName,
+        'customerEmail': user.email ?? '',
+        'phone': customerPhone,
+        'note': _noteController.text.trim(),
+
+        'deliveryMethod': deliveryMethod,
+
+        'address': deliveryAddress,
+        'addressType': _isPickup ? 'Toko' : _addressType,
+
+        'pickupAddress': _isPickup ? _storeAddress : null,
+        'deliveryAddress': _isPickup ? null : deliveryAddress,
+
+        'latitude': latitude,
+        'longitude': longitude,
+
+        'storeLatitude': _storeLatitude,
+        'storeLongitude': _storeLongitude,
+
+        'items': orderItems,
+        'subtotal': subtotal,
+
+        'shippingCost': shippingCost,
+        'shippingCostStatus':
+            _isPickup ? 'free' : 'calculated',
+
+        'distanceKm': distanceKm,
+
+        'shippingTariff': {
+          'baseFare': _baseFare,
+          'perKm': _farePerKm,
+          'roundedDistanceKm': distanceKm.ceil(),
+          'calculationMethod': 'road_route',
+          'provider': 'OSRM',
+        },
+
+        'total': total,
+
+        'orderStatus': 'pending',
+        'paymentStatus': 'pending',
+        'paymentMethod': null,
+        'paymentGateway': null,
+
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    });
+
+    // Simpan profil pelanggan jika diminta.
+    if (_saveAddress) {
+      try {
+        final profileData = <String, dynamic>{
+          'name': customerName,
+          'phone': customerPhone,
+          'updatedAt': FieldValue.serverTimestamp(),
+        };
+
+        if (!_isPickup) {
+          profileData['address'] = deliveryAddress;
+          profileData['addressType'] = _addressType;
+          profileData['latitude'] = latitude;
+          profileData['longitude'] = longitude;
+        }
+
+        await db
+            .collection('users')
+            .doc(user.uid)
+            .set(profileData, SetOptions(merge: true));
+      } catch (_) {
+        // Pesanan tidak dibatalkan jika profil gagal disimpan.
       }
     }
+
+    // Ambil total aktual dari dokumen pesanan.
+    final savedOrder = await orderRef.get();
+    final savedData = savedOrder.data() ?? {};
+
+    final savedTotal =
+        (savedData['total'] as num?)?.toInt() ?? 0;
+
+    if (savedTotal != savedSubtotal + shippingCost) {
+      throw Exception('Total pesanan tidak valid.');
+    }
+
+    if (!mounted) return;
+
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PaymentScreen(
+          orderId: orderRef.id,
+        ),
+      ),
+    );
+  } catch (e) {
+    if (mounted) {
+      _showMessage(
+        e.toString().replaceFirst('Exception: ', ''),
+      );
+    }
+  } finally {
+    if (mounted) {
+      setState(() => _isSubmitting = false);
+    }
+  }
+}
+
+  Future<int> _getOrderTotal(
+    FirebaseFirestore db,
+    DocumentReference<Map<String, dynamic>> orderRef,
+  ) async {
+    final snapshot = await orderRef.get();
+    final data = snapshot.data() ?? {};
+    return (data['total'] as num?)?.toInt() ?? 0;
   }
 
   // ============================================================
@@ -372,10 +538,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   @override
   void dispose() {
+    _shippingRequestId++;
+
     _nameController.dispose();
     _phoneController.dispose();
     _addressController.dispose();
     _noteController.dispose();
+
     super.dispose();
   }
 
@@ -786,8 +955,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               key: ValueKey(_deliveryMethod),
               initialAddress: initialAddress,
               fixedLocation: fixedLocation,
-              initialLatitude: initialLatitude,
-              initialLongitude: initialLongitude,
+              initialLatitude: fixedLocation
+                  ? _storeLatitude
+                  : initialLatitude,
+              initialLongitude: fixedLocation
+                  ? _storeLongitude
+                  : initialLongitude,
               onLocationChanged: _onMapLocationChanged,
               onLocationCleared: _onMapLocationCleared,
             ),
@@ -890,13 +1063,23 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           : () {
               if (_deliveryMethod == method) return;
 
+              _shippingRequestId++;
+
               setState(() {
                 _deliveryMethod = method;
 
-                // Reset koordinat agar map picker baru
-                // menentukan lokasi sesuai metode penerimaan.
-                _selectedLatitude = null;
-                _selectedLongitude = null;
+                _shippingDistanceKm = null;
+                _shippingCost = 0;
+                _shippingError = null;
+                _isCalculatingShipping = false;
+
+                if (method == 'pickup') {
+                  _selectedLatitude = _storeLatitude;
+                  _selectedLongitude = _storeLongitude;
+                } else {
+                  _selectedLatitude = null;
+                  _selectedLongitude = null;
+                }
               });
             },
       borderRadius: BorderRadius.circular(18),
@@ -966,7 +1149,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ),
             const SizedBox(height: 9),
             Text(
-              method == 'pickup' ? 'Gratis' : 'Biaya dikonfirmasi',
+              method == 'pickup' ? 'Gratis' : 'Ongkir otomatis',
               style: TextStyle(
                 color:
                     selected ? AppColors.pinkDark : AppColors.green,
@@ -1103,6 +1286,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   // ============================================================
 
   Widget _checkoutBottom(CartService cart) {
+    final canSubmit = !_isSubmitting &&
+        (_isPickup ||
+            (!_isCalculatingShipping &&
+                _shippingDistanceKm != null &&
+                _shippingError == null));
+
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
       decoration: BoxDecoration(
@@ -1143,32 +1332,125 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 9),
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Biaya Pengiriman',
+
+            // SUBTOTAL PRODUK
+Row(
+  children: [
+    const Expanded(
+      child: Text(
+        'Subtotal Produk',
+        style: TextStyle(
+          color: AppColors.muted,
+          fontSize: 12,
+        ),
+      ),
+    ),
+    Text(
+      formatRupiah(cart.totalPrice),
+      style: const TextStyle(
+        color: AppColors.text,
+        fontWeight: FontWeight.w700,
+        fontSize: 12,
+      ),
+    ),
+  ],
+),
+
+const SizedBox(height: 9),
+
+// BIAYA PENGIRIMAN
+Row(
+  children: [
+    const Expanded(
+      child: Text(
+        'Biaya Pengiriman',
+        style: TextStyle(
+          color: AppColors.muted,
+          fontSize: 12,
+        ),
+      ),
+    ),
+                if (_isPickup)
+                  const Text(
+                    'Gratis',
+                    style: TextStyle(
+                      color: AppColors.green,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
+                  )
+                else if (_isCalculatingShipping)
+                  const SizedBox(
+                    width: 17,
+                    height: 17,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.pinkDark,
+                    ),
+                  )
+                else if (_shippingError != null)
+                  const Text(
+                    'Belum tersedia',
+                    style: TextStyle(
+                      color: AppColors.error,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
+                  )
+                else if (_shippingDistanceKm != null)
+                  Text(
+                    formatRupiah(_shippingCost),
+                    style: const TextStyle(
+                      color: AppColors.pinkDark,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
+                  )
+                else
+                  const Text(
+                    'Pilih lokasi',
                     style: TextStyle(
                       color: AppColors.muted,
                       fontSize: 12,
                     ),
                   ),
-                ),
-                Text(
-                  _isPickup ? 'Gratis' : 'Dikonfirmasi',
-                  style: TextStyle(
-                    color:
-                        _isPickup ? AppColors.green : AppColors.roseGold,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 12,
-                  ),
-                ),
               ],
             ),
+
+            if (!_isPickup && _shippingDistanceKm != null) ...[
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  'Jarak rute: '
+                  '${_shippingDistanceKm!.toStringAsFixed(2)} km',
+                  style: const TextStyle(
+                    color: AppColors.muted,
+                    fontSize: 10,
+                  ),
+                ),
+              ),
+            ],
+
+            if (!_isPickup && _shippingError != null) ...[
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  _shippingError!,
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    color: AppColors.error,
+                    fontSize: 10,
+                  ),
+                ),
+              ),
+            ],
+
             const SizedBox(height: 12),
             const Divider(color: AppColors.divider),
             const SizedBox(height: 8),
+
             Row(
               children: [
                 const Expanded(
@@ -1181,7 +1463,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   ),
                 ),
                 Text(
-                  formatRupiah(cart.totalPrice),
+                  formatRupiah(_currentTotal),
                   style: const TextStyle(
                     color: AppColors.pinkDark,
                     fontWeight: FontWeight.w800,
@@ -1190,28 +1472,17 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 ),
               ],
             ),
-            if (!_isPickup) ...[
-              const SizedBox(height: 6),
-              const Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  'Belum termasuk biaya pengiriman.',
-                  style: TextStyle(
-                    color: AppColors.muted,
-                    fontSize: 10,
-                  ),
-                ),
-              ),
-            ],
+
             const SizedBox(height: 14),
+
             SizedBox(
               width: double.infinity,
               height: 52,
               child: FilledButton(
-                onPressed:
-                    _isSubmitting ? null : _submitCheckout,
+                onPressed: canSubmit ? _submitCheckout : null,
                 style: FilledButton.styleFrom(
                   backgroundColor: AppColors.pinkDark,
+                  disabledBackgroundColor: AppColors.textLight,
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(15),
@@ -1350,10 +1621,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 class _OrderCreatedScreen extends StatelessWidget {
   final String orderId;
   final String deliveryMethod;
+  final double distanceKm;
+  final int shippingCost;
+  final int total;
 
   const _OrderCreatedScreen({
     required this.orderId,
     required this.deliveryMethod,
+    required this.distanceKm,
+    required this.shippingCost,
+    required this.total,
   });
 
   @override
@@ -1399,15 +1676,55 @@ class _OrderCreatedScreen extends StatelessWidget {
                       ? 'Pesananmu tercatat dengan metode Pick Up. '
                           'Silakan ambil pesanan di toko Flo Bucket.'
                       : 'Pesananmu tercatat dengan metode Delivery. '
-                          'Biaya pengiriman akan dikonfirmasi berdasarkan '
-                          'alamat tujuan.',
+                          'Ongkir dihitung otomatis berdasarkan jarak rute.',
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     color: AppColors.muted,
                     height: 1.6,
                   ),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 20),
+
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppColors.divider),
+                  ),
+                  child: Column(
+                    children: [
+                      _summaryRow(
+                        'Metode',
+                        isPickup ? 'Pick Up' : 'Delivery',
+                      ),
+                      if (!isPickup) ...[
+                        const SizedBox(height: 10),
+                        _summaryRow(
+                          'Jarak rute',
+                          '${distanceKm.toStringAsFixed(2)} km',
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      _summaryRow(
+                        'Ongkir',
+                        formatRupiah(shippingCost),
+                      ),
+                      const Divider(
+                        height: 24,
+                        color: AppColors.divider,
+                      ),
+                      _summaryRow(
+                        'Total',
+                        formatRupiah(total),
+                        bold: true,
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 20),
+
                 SelectableText(
                   'Nomor pesanan: $orderId',
                   textAlign: TextAlign.center,
@@ -1417,7 +1734,9 @@ class _OrderCreatedScreen extends StatelessWidget {
                     fontSize: 12,
                   ),
                 ),
+
                 const SizedBox(height: 28),
+
                 SizedBox(
                   width: double.infinity,
                   height: 50,
@@ -1442,6 +1761,35 @@ class _OrderCreatedScreen extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  static Widget _summaryRow(
+    String label,
+    String value, {
+    bool bold = false,
+  }) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(
+              color: bold ? AppColors.text : AppColors.muted,
+              fontWeight: bold ? FontWeight.w800 : FontWeight.w500,
+              fontSize: 12,
+            ),
+          ),
+        ),
+        Text(
+          value,
+          style: TextStyle(
+            color: bold ? AppColors.pinkDark : AppColors.text,
+            fontWeight: bold ? FontWeight.w800 : FontWeight.w700,
+            fontSize: bold ? 15 : 12,
+          ),
+        ),
+      ],
     );
   }
 }
