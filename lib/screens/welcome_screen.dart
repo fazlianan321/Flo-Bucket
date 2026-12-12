@@ -29,6 +29,8 @@ class _WelcomeScreenState extends State<WelcomeScreen>
 
   late final AnimationController _introController;
   late final AnimationController _floatController;
+  late final AnimationController _ambientController;
+  late final AnimationController _sparkleController;
 
   late final Animation<double> _fadeAnimation;
   late final Animation<Offset> _slideAnimation;
@@ -46,12 +48,30 @@ class _WelcomeScreenState extends State<WelcomeScreen>
           return MainNavigation(startWithLogin: login);
         },
         transitionsBuilder: (_, animation, secondaryAnimation, child) {
+          final curved = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+          );
+
           return FadeTransition(
-            opacity: animation,
-            child: child,
+            opacity: curved,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.025),
+                end: Offset.zero,
+              ).animate(curved),
+              child: ScaleTransition(
+                scale: Tween<double>(
+                  begin: 0.985,
+                  end: 1,
+                ).animate(curved),
+                child: child,
+              ),
+            ),
           );
         },
-        transitionDuration: const Duration(milliseconds: 650),
+        transitionDuration: const Duration(milliseconds: 800),
+        reverseTransitionDuration: const Duration(milliseconds: 450),
       ),
     );
   }
@@ -66,7 +86,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
 
     _introController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1300),
+      duration: const Duration(milliseconds: 2100),
     );
 
     _fadeAnimation = CurvedAnimation(
@@ -86,18 +106,28 @@ class _WelcomeScreenState extends State<WelcomeScreen>
 
     _floatController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 3600),
+      duration: const Duration(milliseconds: 4200),
     )..repeat(reverse: true);
 
     _floatAnimation = Tween<double>(
-      begin: -6,
-      end: 6,
+      begin: -7,
+      end: 7,
     ).animate(
       CurvedAnimation(
         parent: _floatController,
-        curve: Curves.easeInOut,
+        curve: Curves.easeInOutSine,
       ),
     );
+
+    _ambientController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 8500),
+    )..repeat(reverse: true);
+
+    _sparkleController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2600),
+    )..repeat(reverse: true);
 
     _introController.forward();
   }
@@ -106,11 +136,82 @@ class _WelcomeScreenState extends State<WelcomeScreen>
   void dispose() {
     _introController.dispose();
     _floatController.dispose();
+    _ambientController.dispose();
+    _sparkleController.dispose();
     super.dispose();
   }
 
   // ============================================================
-  // COMMIT 4: RESPONSIVE MAIN SCREEN
+  // COMMIT 4: STAGGERED ENTRANCE ANIMATION
+  // ============================================================
+
+  Widget _entrance({
+    required Widget child,
+    required double start,
+    required double end,
+    Offset offset = const Offset(0, 24),
+    double scale = 0.96,
+    Curve curve = Curves.easeOutCubic,
+  }) {
+    final animation = CurvedAnimation(
+      parent: _introController,
+      curve: Interval(
+        start,
+        end,
+        curve: curve,
+      ),
+    );
+
+    return AnimatedBuilder(
+      animation: animation,
+      child: child,
+      builder: (context, child) {
+        final value = animation.value.clamp(0.0, 1.0).toDouble();
+
+        return Opacity(
+          opacity: value,
+          child: Transform.translate(
+            offset: offset * (1 - value),
+            child: Transform.scale(
+              scale: scale + ((1 - scale) * value),
+              child: child,
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  // ============================================================
+  // COMMIT 5: AMBIENT BACKGROUND ANIMATION
+  // ============================================================
+
+  Widget _ambientCircle({
+    required double size,
+    required Color color,
+    required double phase,
+  }) {
+    return AnimatedBuilder(
+      animation: _ambientController,
+      builder: (context, child) {
+        final value = math.sin(
+          (_ambientController.value * math.pi * 2) + phase,
+        );
+
+        return Transform.translate(
+          offset: Offset(value * 13, value * 9),
+          child: Transform.scale(
+            scale: 1 + (value * 0.025),
+            child: child,
+          ),
+        );
+      },
+      child: _circle(size, color),
+    );
+  }
+
+  // ============================================================
+  // COMMIT 6: RESPONSIVE MAIN SCREEN
   // ============================================================
 
   @override
@@ -151,42 +252,59 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                   ),
                 ),
 
-                // Decorative background
+                // Animated background decorations.
                 Positioned(
                   top: -width * 0.12,
                   right: -width * 0.10,
-                  child: _circle(
-                    width * 0.40,
-                    const Color(0xFFEBD3D1).withValues(alpha: 0.28),
+                  child: _ambientCircle(
+                    size: width * 0.40,
+                    color: const Color(0xFFEBD3D1)
+                        .withValues(alpha: 0.28),
+                    phase: 0,
                   ),
                 ),
 
                 Positioned(
                   bottom: -width * 0.18,
                   left: -width * 0.12,
-                  child: _circle(
-                    width * 0.42,
-                    const Color(0xFFE6D2C5).withValues(alpha: 0.28),
+                  child: _ambientCircle(
+                    size: width * 0.42,
+                    color: const Color(0xFFE6D2C5)
+                        .withValues(alpha: 0.28),
+                    phase: math.pi,
                   ),
                 ),
 
-                // Thin decorative line
+                // Decorative top line with animated shimmer.
                 Positioned(
                   top: 0,
                   left: 0,
                   right: 0,
-                  child: Container(
-                    height: 3,
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          champagne,
-                          dustyRose,
-                          deepRose,
-                          champagne,
-                        ],
-                      ),
-                    ),
+                  child: AnimatedBuilder(
+                    animation: _ambientController,
+                    builder: (context, child) {
+                      return Container(
+                        height: 3,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment(
+                              -1 + (_ambientController.value * 0.7),
+                              0,
+                            ),
+                            end: Alignment(
+                              1 + (_ambientController.value * 0.7),
+                              0,
+                            ),
+                            colors: const [
+                              champagne,
+                              dustyRose,
+                              deepRose,
+                              champagne,
+                            ],
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
 
@@ -237,7 +355,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
   }
 
   // ============================================================
-  // COMMIT 5: PREMIUM BRAND HEADER
+  // COMMIT 7: PREMIUM BRAND HEADER
   // ============================================================
 
   Widget _brandHeader({bool centered = false}) {
@@ -245,21 +363,44 @@ class _WelcomeScreenState extends State<WelcomeScreen>
       mainAxisAlignment:
           centered ? MainAxisAlignment.center : MainAxisAlignment.start,
       children: [
-        Container(
-          width: 46,
-          height: 46,
-          decoration: BoxDecoration(
-            color: const Color(0xFFF3E3E0),
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: champagne.withValues(alpha: 0.55),
-              width: 1,
+        AnimatedBuilder(
+          animation: _ambientController,
+          builder: (context, child) {
+            final value = math.sin(
+              _ambientController.value * math.pi * 2,
+            );
+
+            return Transform.rotate(
+              angle: value * 0.045,
+              child: Transform.scale(
+                scale: 1 + (value * 0.035),
+                child: child,
+              ),
+            );
+          },
+          child: Container(
+            width: 46,
+            height: 46,
+            decoration: BoxDecoration(
+              color: const Color(0xFFF3E3E0),
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: champagne.withValues(alpha: 0.55),
+                width: 1,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: dustyRose.withValues(alpha: 0.13),
+                  blurRadius: 18,
+                  spreadRadius: 1,
+                ),
+              ],
             ),
-          ),
-          child: const Icon(
-            Icons.local_florist_rounded,
-            color: deepRose,
-            size: 23,
+            child: const Icon(
+              Icons.local_florist_rounded,
+              color: deepRose,
+              size: 23,
+            ),
           ),
         ),
         const SizedBox(width: 12),
@@ -292,7 +433,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
   }
 
   // ============================================================
-  // COMMIT 6: DESKTOP LAYOUT
+  // COMMIT 8: DESKTOP LAYOUT
   // ============================================================
 
   Widget _desktopLayout(double height) {
@@ -314,8 +455,15 @@ class _WelcomeScreenState extends State<WelcomeScreen>
         SizedBox(width: compact ? 20 : 40),
         Expanded(
           flex: 11,
-          child: _bouquetArtwork(
-            maxSize: compact ? 490 : 630,
+          child: _entrance(
+            start: 0.12,
+            end: 0.78,
+            offset: const Offset(35, 0),
+            scale: 0.91,
+            curve: Curves.easeOutBack,
+            child: _bouquetArtwork(
+              maxSize: compact ? 490 : 630,
+            ),
           ),
         ),
       ],
@@ -328,101 +476,139 @@ class _WelcomeScreenState extends State<WelcomeScreen>
       mainAxisAlignment: MainAxisAlignment.center,
       mainAxisSize: MainAxisSize.min,
       children: [
-        _brandHeader(),
+        _entrance(
+          start: 0.02,
+          end: 0.32,
+          offset: const Offset(-25, 0),
+          child: _brandHeader(),
+        ),
 
         SizedBox(height: compact ? 32 : 58),
 
-        Row(
-          children: [
-            Container(
-              width: 32,
-              height: 1,
-              color: champagne,
-            ),
-            const SizedBox(width: 12),
-            const Text(
-              'A LITTLE BEAUTY, A LOT OF MEANING',
-              style: TextStyle(
-                color: deepRose,
-                fontSize: 9,
-                letterSpacing: 2.1,
-                fontWeight: FontWeight.w600,
+        _entrance(
+          start: 0.12,
+          end: 0.42,
+          offset: const Offset(-20, 10),
+          child: Row(
+            children: [
+              Container(
+                width: 32,
+                height: 1,
+                color: champagne,
               ),
-            ),
-          ],
+              const SizedBox(width: 12),
+              const Text(
+                'A LITTLE BEAUTY, A LOT OF MEANING',
+                style: TextStyle(
+                  color: deepRose,
+                  fontSize: 9,
+                  letterSpacing: 2.1,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
         ),
 
         SizedBox(height: compact ? 18 : 25),
 
-        const Text(
-          'Bloom Happier',
-          style: TextStyle(
-            fontFamily: 'serif',
-            fontSize: 65,
-            height: 1.05,
-            color: darkText,
-            fontWeight: FontWeight.w400,
+        _entrance(
+          start: 0.19,
+          end: 0.52,
+          offset: const Offset(0, 28),
+          scale: 0.92,
+          child: const Text(
+            'Bloom Happier',
+            style: TextStyle(
+              fontFamily: 'serif',
+              fontSize: 65,
+              height: 1.05,
+              color: darkText,
+              fontWeight: FontWeight.w400,
+            ),
           ),
         ),
 
-        const Text(
-          'with Flo Bucket.',
-          style: TextStyle(
-            fontFamily: 'serif',
-            fontSize: 54,
-            height: 1.25,
-            color: deepRose,
-            fontStyle: FontStyle.italic,
+        _entrance(
+          start: 0.27,
+          end: 0.61,
+          offset: const Offset(25, 15),
+          scale: 0.94,
+          child: const Text(
+            'with Flo Bucket.',
+            style: TextStyle(
+              fontFamily: 'serif',
+              fontSize: 54,
+              height: 1.25,
+              color: deepRose,
+              fontStyle: FontStyle.italic,
+            ),
           ),
         ),
 
         SizedBox(height: compact ? 15 : 22),
 
-        const SizedBox(
-          width: 420,
-          child: Text(
-            'Every flower tells a story. Temukan rangkaian '
-            'bunga pilihan yang dirangkai dengan penuh cinta '
-            'untuk melengkapi setiap momen istimewa.',
-            style: TextStyle(
-              color: mutedText,
-              fontSize: 14,
-              height: 1.9,
-              letterSpacing: 0.15,
+        _entrance(
+          start: 0.35,
+          end: 0.66,
+          offset: const Offset(0, 20),
+          child: const SizedBox(
+            width: 420,
+            child: Text(
+              'Every flower tells a story. Temukan rangkaian '
+              'bunga pilihan yang dirangkai dengan penuh cinta '
+              'untuk melengkapi setiap momen istimewa.',
+              style: TextStyle(
+                color: mutedText,
+                fontSize: 14,
+                height: 1.9,
+                letterSpacing: 0.15,
+              ),
             ),
           ),
         ),
 
         SizedBox(height: compact ? 24 : 34),
 
-        _desktopButtons(),
+        _entrance(
+          start: 0.46,
+          end: 0.78,
+          offset: const Offset(0, 24),
+          scale: 0.94,
+          child: _desktopButtons(),
+        ),
 
         SizedBox(height: compact ? 26 : 42),
 
-        Row(
-          children: [
-            const Icon(
-              Icons.spa_outlined,
-              color: champagne,
-              size: 17,
-            ),
-            const SizedBox(width: 10),
-            const Text(
-              'THOUGHTFULLY CURATED, BEAUTIFULLY ARRANGED',
-              style: TextStyle(
-                fontSize: 8,
-                letterSpacing: 1.5,
-                color: mutedText,
+        _entrance(
+          start: 0.56,
+          end: 0.86,
+          offset: const Offset(0, 15),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.spa_outlined,
+                color: champagne,
+                size: 17,
               ),
-            ),
-          ],
+              const SizedBox(width: 10),
+              const Text(
+                'THOUGHTFULLY CURATED, BEAUTIFULLY ARRANGED',
+                style: TextStyle(
+                  fontSize: 8,
+                  letterSpacing: 1.5,
+                  color: mutedText,
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );
   }
 
   // ============================================================
-  // COMMIT 7: TABLET AND MOBILE RESPONSIVE LAYOUT
+  // COMMIT 9: TABLET AND MOBILE RESPONSIVE LAYOUT
   // ============================================================
 
   Widget _compactLayout(
@@ -438,19 +624,29 @@ class _WelcomeScreenState extends State<WelcomeScreen>
 
     return Column(
       children: [
-        _brandHeader(centered: true),
+        _entrance(
+          start: 0.02,
+          end: 0.30,
+          offset: const Offset(0, -18),
+          child: _brandHeader(centered: true),
+        ),
 
         SizedBox(height: veryShort ? 2 : 8),
 
-        // Artwork takes the available space without forcing overflow.
         Expanded(
           flex: 6,
-          child: _bouquetArtwork(
-            maxSize: artworkSize,
+          child: _entrance(
+            start: 0.10,
+            end: 0.72,
+            offset: const Offset(0, 25),
+            scale: 0.88,
+            curve: Curves.easeOutBack,
+            child: _bouquetArtwork(
+              maxSize: artworkSize,
+            ),
           ),
         ),
 
-        // Scale down the lower content if viewport height is limited.
         Flexible(
           flex: 5,
           child: FittedBox(
@@ -461,58 +657,84 @@ class _WelcomeScreenState extends State<WelcomeScreen>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    'Bloom Happier',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontFamily: 'serif',
-                      fontSize: isTablet ? 47 : 37,
-                      height: 1.1,
-                      color: darkText,
+                  _entrance(
+                    start: 0.28,
+                    end: 0.58,
+                    offset: const Offset(0, 20),
+                    child: Text(
+                      'Bloom Happier',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: 'serif',
+                        fontSize: isTablet ? 47 : 37,
+                        height: 1.1,
+                        color: darkText,
+                      ),
                     ),
                   ),
 
-                  Text(
-                    'with Flo Bucket.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontFamily: 'serif',
-                      fontSize: isTablet ? 39 : 31,
-                      height: 1.2,
-                      fontStyle: FontStyle.italic,
-                      color: deepRose,
+                  _entrance(
+                    start: 0.35,
+                    end: 0.65,
+                    offset: const Offset(0, 18),
+                    scale: 0.94,
+                    child: Text(
+                      'with Flo Bucket.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: 'serif',
+                        fontSize: isTablet ? 39 : 31,
+                        height: 1.2,
+                        fontStyle: FontStyle.italic,
+                        color: deepRose,
+                      ),
                     ),
                   ),
 
                   const SizedBox(height: 10),
 
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    child: Text(
-                      'Setiap bunga memiliki cerita. Temukan '
-                      'rangkaian bunga istimewa untuk momen '
-                      'yang lebih bermakna.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: mutedText,
-                        fontSize: isTablet ? 14 : 12,
-                        height: 1.7,
+                  _entrance(
+                    start: 0.42,
+                    end: 0.70,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      child: Text(
+                        'Setiap bunga memiliki cerita. Temukan '
+                        'rangkaian bunga istimewa untuk momen '
+                        'yang lebih bermakna.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: mutedText,
+                          fontSize: isTablet ? 14 : 12,
+                          height: 1.7,
+                        ),
                       ),
                     ),
                   ),
 
                   const SizedBox(height: 17),
 
-                  _compactButtons(),
+                  _entrance(
+                    start: 0.52,
+                    end: 0.82,
+                    offset: const Offset(0, 25),
+                    scale: 0.94,
+                    child: _compactButtons(),
+                  ),
 
                   const SizedBox(height: 10),
 
-                  const Text(
-                    'THOUGHTFULLY CURATED WITH LOVE',
-                    style: TextStyle(
-                      fontSize: 8,
-                      letterSpacing: 1.8,
-                      color: mutedText,
+                  _entrance(
+                    start: 0.62,
+                    end: 0.90,
+                    offset: const Offset(0, 12),
+                    child: const Text(
+                      'THOUGHTFULLY CURATED WITH LOVE',
+                      style: TextStyle(
+                        fontSize: 8,
+                        letterSpacing: 1.8,
+                        color: mutedText,
+                      ),
                     ),
                   ),
                 ],
@@ -525,7 +747,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
   }
 
   // ============================================================
-  // COMMIT 8: PREMIUM BUTTONS AND INTERACTIONS
+  // COMMIT 10: PREMIUM BUTTONS AND INTERACTIONS
   // ============================================================
 
   Widget _desktopButtons() {
@@ -536,12 +758,16 @@ class _WelcomeScreenState extends State<WelcomeScreen>
         SizedBox(
           width: 220,
           height: 54,
-          child: _primaryButton(),
+          child: _WelcomeHover(
+            child: _primaryButton(),
+          ),
         ),
         SizedBox(
           width: 205,
           height: 54,
-          child: _secondaryButton(),
+          child: _WelcomeHover(
+            child: _secondaryButton(),
+          ),
         ),
       ],
     );
@@ -553,13 +779,17 @@ class _WelcomeScreenState extends State<WelcomeScreen>
         SizedBox(
           height: 51,
           width: double.infinity,
-          child: _primaryButton(),
+          child: _WelcomeHover(
+            child: _primaryButton(),
+          ),
         ),
         const SizedBox(height: 10),
         SizedBox(
           height: 48,
           width: double.infinity,
-          child: _secondaryButton(),
+          child: _WelcomeHover(
+            child: _secondaryButton(),
+          ),
         ),
       ],
     );
@@ -628,17 +858,23 @@ class _WelcomeScreenState extends State<WelcomeScreen>
   }
 
   // ============================================================
-  // COMMIT 9: FLOATING PREMIUM BOUQUET ILLUSTRATION
+  // COMMIT 11: FLOATING PREMIUM BOUQUET ILLUSTRATION
   // ============================================================
 
   Widget _bouquetArtwork({required double maxSize}) {
     return Center(
       child: AnimatedBuilder(
-        animation: _floatAnimation,
+        animation: _floatController,
         builder: (context, child) {
           return Transform.translate(
             offset: Offset(0, _floatAnimation.value),
-            child: child,
+            child: Transform.rotate(
+              angle: math.sin(
+                    _floatController.value * math.pi * 2,
+                  ) *
+                  0.012,
+              child: child,
+            ),
           );
         },
         child: ConstrainedBox(
@@ -651,30 +887,58 @@ class _WelcomeScreenState extends State<WelcomeScreen>
             child: Stack(
               alignment: Alignment.center,
               children: [
-                // Soft halo
-                Container(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      colors: [
-                        const Color(0xFFEBD0D1).withValues(alpha: 0.65),
-                        const Color(0xFFF5E6E1).withValues(alpha: 0.35),
-                        Colors.transparent,
-                      ],
+                // Soft halo with breathing animation.
+                AnimatedBuilder(
+                  animation: _ambientController,
+                  builder: (context, child) {
+                    final value = math.sin(
+                      _ambientController.value * math.pi * 2,
+                    );
+
+                    return Transform.scale(
+                      scale: 1 + (value * 0.035),
+                      child: child,
+                    );
+                  },
+                  child: Container(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          const Color(0xFFEBD0D1)
+                              .withValues(alpha: 0.65),
+                          const Color(0xFFF5E6E1)
+                              .withValues(alpha: 0.35),
+                          Colors.transparent,
+                        ],
+                      ),
                     ),
                   ),
                 ),
 
-                // Elegant circular frame
+                // Elegant circular frame.
                 FractionallySizedBox(
                   widthFactor: 0.84,
                   heightFactor: 0.84,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: champagne.withValues(alpha: 0.35),
-                        width: 1,
+                  child: AnimatedBuilder(
+                    animation: _ambientController,
+                    builder: (context, child) {
+                      final value = math.sin(
+                        _ambientController.value * math.pi * 2,
+                      );
+
+                      return Transform.rotate(
+                        angle: value * 0.025,
+                        child: child,
+                      );
+                    },
+                    child: Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: champagne.withValues(alpha: 0.35),
+                          width: 1,
+                        ),
                       ),
                     ),
                   ),
@@ -689,42 +953,62 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                 Positioned(
                   top: 28,
                   right: 35,
-                  child: _sparkle(22),
+                  child: _sparkle(22, 0),
                 ),
 
                 Positioned(
                   top: 100,
                   left: 24,
-                  child: _sparkle(15),
+                  child: _sparkle(15, 1.5),
                 ),
 
                 Positioned(
                   bottom: 72,
                   right: 30,
-                  child: _sparkle(17),
+                  child: _sparkle(17, 3),
                 ),
 
                 Positioned(
                   bottom: 20,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 22,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: ivory.withValues(alpha: 0.92),
-                      borderRadius: BorderRadius.circular(30),
-                      border: Border.all(
-                        color: champagne.withValues(alpha: 0.55),
+                  child: AnimatedBuilder(
+                    animation: _ambientController,
+                    builder: (context, child) {
+                      final value = math.sin(
+                        _ambientController.value * math.pi * 2,
+                      );
+
+                      return Transform.translate(
+                        offset: Offset(0, value * 2.5),
+                        child: child,
+                      );
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 22,
+                        vertical: 10,
                       ),
-                    ),
-                    child: const Text(
-                      'FLOWERS FOR EVERY MOMENT',
-                      style: TextStyle(
-                        fontSize: 8,
-                        letterSpacing: 2,
-                        color: deepRose,
-                        fontWeight: FontWeight.w600,
+                      decoration: BoxDecoration(
+                        color: ivory.withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(30),
+                        border: Border.all(
+                          color: champagne.withValues(alpha: 0.55),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: dustyRose.withValues(alpha: 0.12),
+                            blurRadius: 15,
+                            offset: const Offset(0, 5),
+                          ),
+                        ],
+                      ),
+                      child: const Text(
+                        'FLOWERS FOR EVERY MOMENT',
+                        style: TextStyle(
+                          fontSize: 8,
+                          letterSpacing: 2,
+                          color: deepRose,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
@@ -737,17 +1021,120 @@ class _WelcomeScreenState extends State<WelcomeScreen>
     );
   }
 
-  Widget _sparkle(double size) {
-    return Icon(
-      Icons.auto_awesome,
-      size: size,
-      color: champagne.withValues(alpha: 0.8),
+  // ============================================================
+  // COMMIT 12: ANIMATED SPARKLES
+  // ============================================================
+
+  Widget _sparkle(double size, double phase) {
+    return AnimatedBuilder(
+      animation: _sparkleController,
+      builder: (context, child) {
+        final value = math.sin(
+          (_sparkleController.value * math.pi * 2) + phase,
+        );
+
+        final scale = 0.82 + ((value + 1) * 0.12);
+        final opacity = (0.42 + ((value + 1) * 0.24))
+    .clamp(0.0, 1.0)
+    .toDouble();
+
+        return Opacity(
+          opacity: opacity,
+          child: Transform.rotate(
+            angle: value * 0.25,
+            child: Transform.scale(
+              scale: scale,
+              child: child,
+            ),
+          ),
+        );
+      },
+      child: Icon(
+        Icons.auto_awesome,
+        size: size,
+        color: champagne.withValues(alpha: 0.9),
+      ),
     );
   }
 }
 
 // ============================================================
-// CUSTOM PAINTER: LUXURY FLORAL BOUQUET
+// COMMIT 13: PREMIUM BUTTON HOVER AND PRESS ANIMATION
+// ============================================================
+
+class _WelcomeHover extends StatefulWidget {
+  final Widget child;
+
+  const _WelcomeHover({
+    required this.child,
+  });
+
+  @override
+  State<_WelcomeHover> createState() => _WelcomeHoverState();
+}
+
+class _WelcomeHoverState extends State<_WelcomeHover> {
+  bool _hovered = false;
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) {
+        setState(() => _hovered = true);
+      },
+      onExit: (_) {
+        setState(() {
+          _hovered = false;
+          _pressed = false;
+        });
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTapDown: (_) {
+          setState(() => _pressed = true);
+        },
+        onTapUp: (_) {
+          setState(() => _pressed = false);
+        },
+        onTapCancel: () {
+          setState(() => _pressed = false);
+        },
+        child: AnimatedScale(
+          scale: _pressed
+              ? 0.965
+              : _hovered
+                  ? 1.035
+                  : 1,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              boxShadow: _hovered
+                  ? [
+                      BoxShadow(
+                        color: const Color(0xFF925365)
+                            .withValues(alpha: 0.17),
+                        blurRadius: 20,
+                        offset: const Offset(0, 7),
+                      ),
+                    ]
+                  : [],
+            ),
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================
+// COMMIT 14: CUSTOM PAINTER - LUXURY FLORAL BOUQUET
 // ============================================================
 
 class _LuxuryBouquetPainter extends CustomPainter {
@@ -764,7 +1151,7 @@ class _LuxuryBouquetPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..style = PaintingStyle.stroke;
 
-    // Stems
+    // Stems.
     final flowers = [
       Offset(w * 0.50, h * 0.22),
       Offset(w * 0.32, h * 0.34),
@@ -781,13 +1168,13 @@ class _LuxuryBouquetPainter extends CustomPainter {
       );
     }
 
-    // Leaves
+    // Leaves.
     _leaf(canvas, w * 0.39, h * 0.61, 0.7);
     _leaf(canvas, w * 0.62, h * 0.63, -0.7);
     _leaf(canvas, w * 0.44, h * 0.70, 0.5);
     _leaf(canvas, w * 0.57, h * 0.71, -0.5);
 
-    // Bouquet wrapping
+    // Bouquet wrapping.
     final wrap = Path()
       ..moveTo(w * 0.24, h * 0.55)
       ..quadraticBezierTo(
@@ -832,7 +1219,7 @@ class _LuxuryBouquetPainter extends CustomPainter {
 
     canvas.drawPath(wrap, wrapPaint);
 
-    // Wrapping folds
+    // Wrapping folds.
     final foldPaint = Paint()
       ..color = Colors.white.withValues(alpha: 0.35)
       ..strokeWidth = 1.5
@@ -850,7 +1237,7 @@ class _LuxuryBouquetPainter extends CustomPainter {
       foldPaint,
     );
 
-    // Ribbon
+    // Ribbon.
     final ribbonPaint = Paint()
       ..color = const Color(0xFFB47780)
       ..strokeWidth = 3
@@ -863,7 +1250,7 @@ class _LuxuryBouquetPainter extends CustomPainter {
       ribbonPaint,
     );
 
-    // Ribbon bow
+    // Ribbon bow.
     canvas.drawOval(
       Rect.fromCenter(
         center: Offset(w * 0.45, h * 0.75),
@@ -882,7 +1269,7 @@ class _LuxuryBouquetPainter extends CustomPainter {
       Paint()..color = const Color(0xFFB47780),
     );
 
-    // Flowers
+    // Flowers.
     _flower(
       canvas,
       Offset(w * 0.50, h * 0.22),

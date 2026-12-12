@@ -2873,7 +2873,7 @@ class _ReportsPageState extends State<_ReportsPage> {
             if (status == 'processing') { statusCounts['Diproses'] = statusCounts['Diproses']! + 1; }
             else if (status == 'shipped') { statusCounts['Dikirim'] = statusCounts['Dikirim']! + 1; }
             else if (status == 'ready_for_pickup') { statusCounts['Siap Diambil'] = statusCounts['Siap Diambil']! + 1; }
-            else if (status == 'completed' || status == 'delivered') { statusCounts['Selesai'] = statusCounts['Selesai']! + 1; }
+            else if (status == 'completed' || status == 'delivered' || status == 'selesai') { statusCounts['Selesai'] = statusCounts['Selesai']! + 1; }
             else { statusCounts['Menunggu'] = statusCounts['Menunggu']! + 1; }
             final method = (data['fulfillmentMethod'] ?? data['deliveryMethod'] ?? data['shippingMethod'] ?? '').toString().toLowerCase();
             if (method.contains('pickup') || method.contains('pick up') || method.contains('ambil')) pickup++;
@@ -2930,7 +2930,64 @@ class _ReportsPageState extends State<_ReportsPage> {
             const SizedBox(height: 14),
             LayoutBuilder(builder: (context, c) {
               final stacked = c.maxWidth < 680;
-              final statusPanel = _AnalyticsPanel(title: 'Komposisi pesanan', subtitle: 'Distribusi status seluruh pesanan aktif.', icon: Icons.donut_small_rounded, child: Column(children: statusCounts.entries.map((e) { final ratio = valid.isEmpty ? 0.0 : e.value / valid.length; return Padding(padding: const EdgeInsets.only(bottom: 12), child: Column(children: [Row(children: [Expanded(child: Text(e.key, style: const TextStyle(color: AppColors.text, fontSize: 10, fontWeight: FontWeight.w700))), Text('${e.value}', style: const TextStyle(color: AppColors.text, fontSize: 10, fontWeight: FontWeight.w900))]), const SizedBox(height: 6), ClipRRect(borderRadius: BorderRadius.circular(20), child: TweenAnimationBuilder<double>(tween: Tween(begin: 0, end: ratio), duration: const Duration(milliseconds: 1100), curve: Curves.easeOutCubic, builder: (_, v, __) => LinearProgressIndicator(value: v, minHeight: 7, backgroundColor: AppColors.background, valueColor: AlwaysStoppedAnimation<Color>([const Color(0xFFC49A5A), const Color(0xFFB87983), const Color(0xFF8C79B8), const Color(0xFF6D9F91)][statusCounts.keys.toList().indexOf(e.key)]))))])); }).toList()));
+              final statusPanel = _AnalyticsPanel(
+                title: 'Komposisi pesanan',
+                subtitle: 'Distribusi status pesanan dengan pembayaran berhasil.',
+                icon: Icons.donut_small_rounded,
+                child: Column(
+                  children: statusCounts.entries.map((entry) {
+                    final ratio = paid.isEmpty
+                        ? 0.0
+                        : (entry.value / paid.length).clamp(0.0, 1.0).toDouble();
+                    final color = _reportStatusColor(entry.key);
+
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  entry.key,
+                                  style: const TextStyle(
+                                    color: AppColors.text,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                '${entry.value}',
+                                style: const TextStyle(
+                                  color: AppColors.text,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(20),
+                            child: TweenAnimationBuilder<double>(
+                              tween: Tween(begin: 0, end: ratio),
+                              duration: const Duration(milliseconds: 1100),
+                              curve: Curves.easeOutCubic,
+                              builder: (_, value, __) => LinearProgressIndicator(
+                                value: value,
+                                minHeight: 7,
+                                backgroundColor: AppColors.background,
+                                valueColor: AlwaysStoppedAnimation<Color>(color),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
+              );
               final fulfilmentPanel = _AnalyticsPanel(title: 'Metode pemenuhan', subtitle: 'Cara pelanggan menerima pesanannya.', icon: Icons.local_shipping_outlined, child: Row(children: [Expanded(child: _FulfilmentMetric(label: 'Delivery', value: delivery, icon: Icons.local_shipping_rounded, color: const Color(0xFF8C79B8))), const SizedBox(width: 10), Expanded(child: _FulfilmentMetric(label: 'Pick Up', value: pickup, icon: Icons.storefront_rounded, color: const Color(0xFF6D9F91)))]));
               if (stacked) return Column(children: [statusPanel, const SizedBox(height: 14), fulfilmentPanel]);
               return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: statusPanel), const SizedBox(width: 14), Expanded(child: fulfilmentPanel)]);
@@ -2943,6 +3000,23 @@ class _ReportsPageState extends State<_ReportsPage> {
         },
       ),
     );
+  }
+}
+
+Color _reportStatusColor(String status) {
+  switch (status) {
+    case 'Menunggu':
+      return const Color(0xFFC49A5A);
+    case 'Diproses':
+      return const Color(0xFFB87983);
+    case 'Dikirim':
+      return const Color(0xFF8C79B8);
+    case 'Siap Diambil':
+      return const Color(0xFF6D9F91);
+    case 'Selesai':
+      return const Color(0xFF5B8F78);
+    default:
+      return AppColors.pinkDark;
   }
 }
 

@@ -1,6 +1,7 @@
 
 import 'dart:async';
-
+import 'dart:math' as math;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../models/flower_product.dart';
@@ -28,33 +29,98 @@ class ProductCard extends StatefulWidget {
 }
 
 class _ProductCardState extends State<ProductCard>
-    with SingleTickerProviderStateMixin {
-  // ============================================================
-  // COMMIT 1 — STATE & ANIMATION
-  // ============================================================
-
-  bool _isPressed = false;
+    with TickerProviderStateMixin {
   bool _isHovered = false;
+  bool _isPressed = false;
   bool _isAdding = false;
 
+  Offset _pointer = Offset.zero;
+
+  late final AnimationController _tiltController;
   late final AnimationController _favoriteController;
+
+  Animation<Offset>? _tiltAnimation;
+  Offset _currentTilt = Offset.zero;
+
   Timer? _cartResetTimer;
 
   @override
   void initState() {
     super.initState();
 
+    _tiltController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 180),
+    );
+
     _favoriteController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 420),
+      duration: const Duration(milliseconds: 550),
     );
   }
 
   @override
   void dispose() {
     _cartResetTimer?.cancel();
+    _tiltController.dispose();
     _favoriteController.dispose();
     super.dispose();
+  }
+
+  // ============================================================
+  // COMMIT 1 — INTERACTIVE 3D TILT
+  // ============================================================
+
+  void _updatePointer(
+    PointerEvent event,
+    Size size,
+  ) {
+    if (size.width <= 0 || size.height <= 0) return;
+
+    final dx = (event.localPosition.dx / size.width) - 0.5;
+    final dy = (event.localPosition.dy / size.height) - 0.5;
+
+    final target = Offset(
+      -dy * 0.075,
+      dx * 0.085,
+    );
+
+    _animateTilt(target);
+
+    setState(() {
+      _pointer = event.localPosition;
+    });
+  }
+
+  void _animateTilt(Offset target) {
+    final current = _tiltAnimation?.value ?? _currentTilt;
+
+    _tiltAnimation = Tween<Offset>(
+      begin: current,
+      end: target,
+    ).animate(
+      CurvedAnimation(
+        parent: _tiltController,
+        curve: Curves.easeOutCubic,
+      ),
+    );
+
+    _tiltController.forward(from: 0);
+  }
+
+  void _onHoverEnter(PointerEnterEvent event) {
+    setState(() {
+      _isHovered = true;
+    });
+  }
+
+  void _onHoverExit(PointerExitEvent event) {
+    setState(() {
+      _isHovered = false;
+      _pointer = Offset.zero;
+    });
+
+    _animateTilt(Offset.zero);
   }
 
   // ============================================================
@@ -66,164 +132,110 @@ class _ProductCardState extends State<ProductCard>
     widget.onFavorite();
   }
 
-  Widget _buildFavoriteIcon() {
-    return AnimatedBuilder(
-      animation: _favoriteController,
-      builder: (context, child) {
-        final progress = Curves.elasticOut.transform(
-          _favoriteController.value,
-        );
+  Widget _buildFavoriteButton() {
+    return Material(
+      color: Colors.white.withOpacity(0.96),
+      shape: const CircleBorder(),
+      elevation: _isHovered ? 5 : 2,
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: _toggleFavorite,
+        child: Padding(
+          padding: const EdgeInsets.all(9),
+          child: AnimatedBuilder(
+            animation: _favoriteController,
+            builder: (context, child) {
+              final progress = _favoriteController.value;
+              final bounce = _favoriteController.isAnimating
+                  ? 1 + (math.sin(progress * math.pi) * 0.35)
+                  : 1.0;
 
-        final scale = _favoriteController.isAnimating
-            ? 0.75 + (progress * 0.35)
-            : 1.0;
-
-        return Transform.scale(
-          scale: scale,
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 230),
-            switchInCurve: Curves.easeOutBack,
-            switchOutCurve: Curves.easeIn,
-            transitionBuilder: (child, animation) {
-              return ScaleTransition(
-                scale: animation,
-                child: FadeTransition(
-                  opacity: animation,
-                  child: child,
+              return Transform.scale(
+                scale: bounce,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 240),
+                  transitionBuilder: (child, animation) {
+                    return ScaleTransition(
+                      scale: animation,
+                      child: FadeTransition(
+                        opacity: animation,
+                        child: child,
+                      ),
+                    );
+                  },
+                  child: Icon(
+                    widget.isFavorite
+                        ? Icons.favorite_rounded
+                        : Icons.favorite_border_rounded,
+                    key: ValueKey(widget.isFavorite),
+                    size: 19,
+                    color: widget.isFavorite
+                        ? AppColors.pinkDark
+                        : AppColors.text,
+                  ),
                 ),
               );
             },
-            child: Icon(
-              widget.isFavorite
-                  ? Icons.favorite_rounded
-                  : Icons.favorite_border_rounded,
-              key: ValueKey(widget.isFavorite),
-              size: 19,
-              color: widget.isFavorite
-                  ? AppColors.pinkDark
-                  : AppColors.text,
-            ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 
   // ============================================================
-  // COMMIT 3 — ADD TO CART FEEDBACK
+  // COMMIT 3 — PRODUCT IMAGE
   // ============================================================
 
-  void _addToCart() {
-    if (_isAdding) return;
+  Widget _buildProductImage() {
+    final product = widget.product;
 
-    setState(() {
-      _isAdding = true;
-    });
-
-    _cartResetTimer?.cancel();
-
-    try {
-      widget.onAddToCart();
-    } finally {
-      _cartResetTimer = Timer(
-        const Duration(milliseconds: 1100),
-        () {
-          if (!mounted) return;
-
-          setState(() {
-            _isAdding = false;
-          });
-        },
-      );
-    }
-  }
-
-  // ============================================================
-  // COMMIT 4 — PRODUCT IMAGE
-  // ============================================================
-
-  Widget _buildProductImage(FlowerProduct product) {
     return Stack(
       fit: StackFit.expand,
       children: [
-        AnimatedScale(
-          scale: _isHovered ? 1.055 : 1,
-          duration: const Duration(milliseconds: 650),
-          curve: Curves.easeOutCubic,
-          child: Hero(
-            tag: 'flower-image-${product.id}',
-            child: Image.network(
-              product.image,
-              fit: BoxFit.cover,
-              loadingBuilder: (context, child, progress) {
-                if (progress == null) return child;
+        ClipRect(
+          child: AnimatedScale(
+            scale: _isHovered ? 1.12 : 1,
+            duration: const Duration(milliseconds: 650),
+            curve: Curves.easeOutCubic,
+            child: Hero(
+              tag: 'flower-image-${product.id}',
+              child: Image.network(
+                product.image,
+                fit: BoxFit.cover,
+                loadingBuilder: (context, child, progress) {
+                  if (progress == null) return child;
 
-                return Container(
-                  color: AppColors.ivory,
-                  alignment: Alignment.center,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      SizedBox(
-                        width: 27,
-                        height: 27,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: AppColors.pinkDark,
-                          value: progress.expectedTotalBytes != null
-                              ? progress.cumulativeBytesLoaded /
-                                  progress.expectedTotalBytes!
-                              : null,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      const Text(
-                        'Preparing your bloom...',
-                        style: TextStyle(
-                          fontSize: 9,
-                          color: AppColors.muted,
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
-              errorBuilder: (context, error, stackTrace) {
-                return Container(
-                  color: AppColors.ivory,
-                  alignment: Alignment.center,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.local_florist_rounded,
-                        size: 43,
-                        color: AppColors.pink.withValues(alpha: 0.7),
-                      ),
-                      const SizedBox(height: 7),
-                      const Text(
-                        'FLO BUCKET',
-                        style: TextStyle(
-                          color: AppColors.muted,
-                          fontSize: 10,
-                          letterSpacing: 1.4,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
+                  return Container(
+                    color: AppColors.ivory,
+                    alignment: Alignment.center,
+                    child: const CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.pinkDark,
+                    ),
+                  );
+                },
+                errorBuilder: (context, error, stackTrace) {
+                  return Container(
+                    color: AppColors.ivory,
+                    alignment: Alignment.center,
+                    child: const Icon(
+                      Icons.local_florist_rounded,
+                      size: 48,
+                      color: AppColors.pink,
+                    ),
+                  );
+                },
+              ),
             ),
           ),
         ),
 
-        // Image gradient.
+        // Gradient image.
         Positioned(
           left: 0,
           right: 0,
           bottom: 0,
-          height: 75,
+          height: 85,
           child: IgnorePointer(
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -232,7 +244,7 @@ class _ProductCardState extends State<ProductCard>
                   end: Alignment.bottomCenter,
                   colors: [
                     Colors.transparent,
-                    Colors.black.withValues(alpha: 0.27),
+                    Colors.black.withOpacity(0.32),
                   ],
                 ),
               ),
@@ -240,84 +252,97 @@ class _ProductCardState extends State<ProductCard>
           ),
         ),
 
-        // Category label.
+        // Category.
         Positioned(
           left: 11,
           bottom: 11,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 300),
-            constraints: const BoxConstraints(maxWidth: 135),
-            padding: const EdgeInsets.symmetric(
-              horizontal: 10,
-              vertical: 6,
-            ),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.95),
-              borderRadius: BorderRadius.circular(30),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.07),
-                  blurRadius: 8,
-                  offset: const Offset(0, 3),
+          child: AnimatedSlide(
+            offset: _isHovered
+                ? const Offset(0, -0.08)
+                : Offset.zero,
+            duration: const Duration(milliseconds: 250),
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 135),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 11,
+                vertical: 7,
+              ),
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.96),
+                borderRadius: BorderRadius.circular(30),
+              ),
+              child: Text(
+                product.category,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: AppColors.pinkDark,
+                  fontSize: 9,
+                  fontWeight: FontWeight.w700,
                 ),
-              ],
-            ),
-            child: Text(
-              product.category,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: AppColors.pinkDark,
-                fontSize: 9,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.2,
               ),
             ),
           ),
         ),
 
-        // Favorite button.
+        // Favorite.
         Positioned(
           top: 11,
           right: 11,
-          child: Material(
-            color: Colors.white.withValues(alpha: 0.97),
-            shape: const CircleBorder(),
-            elevation: _isHovered ? 5 : 2,
-            shadowColor: AppColors.text.withValues(alpha: 0.12),
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: _toggleFavorite,
-              child: Padding(
-                padding: const EdgeInsets.all(9),
-                child: _buildFavoriteIcon(),
+          child: _buildFavoriteButton(),
+        ),
+
+        // Subtle hover highlight following pointer.
+        if (_isHovered)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: Alignment(
+                      (_pointer.dx / 150) - 1,
+                      (_pointer.dy / 150) - 1,
+                    ),
+                    radius: 1.15,
+                    colors: [
+                      Colors.white.withOpacity(0.19),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
-        ),
       ],
     );
   }
 
   // ============================================================
-  // COMMIT 5 — PRODUCT INFORMATION
+  // COMMIT 4 — PRODUCT INFORMATION
   // ============================================================
 
-  Widget _buildProductInformation(FlowerProduct product) {
+  Widget _buildProductInformation() {
+    final product = widget.product;
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            product.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: AppColors.text,
+          AnimatedDefaultTextStyle(
+            duration: const Duration(milliseconds: 220),
+            style: TextStyle(
+              color: _isHovered
+                  ? AppColors.pinkDark
+                  : AppColors.text,
               fontSize: 12,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w800,
               height: 1.25,
+            ),
+            child: Text(
+              product.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
 
@@ -330,7 +355,7 @@ class _ProductCardState extends State<ProductCard>
                 color: Color(0xFFE4AD54),
                 size: 16,
               ),
-              const SizedBox(width: 3),
+              const SizedBox(width: 4),
               Text(
                 product.rating.toStringAsFixed(1),
                 style: const TextStyle(
@@ -339,7 +364,7 @@ class _ProductCardState extends State<ProductCard>
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 7),
               Container(
                 width: 3,
                 height: 3,
@@ -348,7 +373,7 @@ class _ProductCardState extends State<ProductCard>
                   shape: BoxShape.circle,
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 7),
               const Expanded(
                 child: Text(
                   'Pilihan favorit',
@@ -365,10 +390,10 @@ class _ProductCardState extends State<ProductCard>
 
           const Spacer(),
 
-          Text(
+          const Text(
             'HARGA',
             style: TextStyle(
-              color: AppColors.muted.withValues(alpha: 0.9),
+              color: AppColors.muted,
               fontSize: 8,
               fontWeight: FontWeight.w600,
               letterSpacing: 1.1,
@@ -378,7 +403,7 @@ class _ProductCardState extends State<ProductCard>
           const SizedBox(height: 3),
 
           AnimatedSwitcher(
-            duration: const Duration(milliseconds: 250),
+            duration: const Duration(milliseconds: 300),
             transitionBuilder: (child, animation) {
               return FadeTransition(
                 opacity: animation,
@@ -400,7 +425,6 @@ class _ProductCardState extends State<ProductCard>
                 color: AppColors.pinkDark,
                 fontSize: 14,
                 fontWeight: FontWeight.w800,
-                letterSpacing: -0.3,
               ),
             ),
           ),
@@ -414,8 +438,31 @@ class _ProductCardState extends State<ProductCard>
   }
 
   // ============================================================
-  // COMMIT 6 — PREMIUM CART BUTTON
+  // COMMIT 5 — CART BUTTON
   // ============================================================
+
+  void _addToCart() {
+    if (_isAdding) return;
+
+    setState(() {
+      _isAdding = true;
+    });
+
+    _cartResetTimer?.cancel();
+
+    widget.onAddToCart();
+
+    _cartResetTimer = Timer(
+      const Duration(milliseconds: 1200),
+      () {
+        if (!mounted) return;
+
+        setState(() {
+          _isAdding = false;
+        });
+      },
+    );
+  }
 
   Widget _buildCartButton() {
     return SizedBox(
@@ -428,7 +475,7 @@ class _ProductCardState extends State<ProductCard>
           boxShadow: _isAdding
               ? [
                   BoxShadow(
-                    color: AppColors.green.withValues(alpha: 0.17),
+                    color: AppColors.green.withOpacity(0.2),
                     blurRadius: 12,
                     offset: const Offset(0, 4),
                   ),
@@ -449,7 +496,7 @@ class _ProductCardState extends State<ProductCard>
             ),
           ),
           child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 250),
+            duration: const Duration(milliseconds: 280),
             switchInCurve: Curves.easeOutBack,
             transitionBuilder: (child, animation) {
               return ScaleTransition(
@@ -465,10 +512,7 @@ class _ProductCardState extends State<ProductCard>
                     key: ValueKey('added'),
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(
-                        Icons.check_circle_rounded,
-                        size: 15,
-                      ),
+                      Icon(Icons.check_circle_rounded, size: 15),
                       SizedBox(width: 6),
                       Text(
                         'Ditambahkan',
@@ -483,10 +527,7 @@ class _ProductCardState extends State<ProductCard>
                     key: ValueKey('add'),
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(
-                        Icons.shopping_bag_outlined,
-                        size: 15,
-                      ),
+                      Icon(Icons.shopping_bag_outlined, size: 15),
                       SizedBox(width: 6),
                       Text(
                         'Tambah ke Keranjang',
@@ -506,89 +547,104 @@ class _ProductCardState extends State<ProductCard>
   }
 
   // ============================================================
-  // COMMIT 7 — MAIN PRODUCT CARD
+  // COMMIT 6 — MAIN INTERACTIVE CARD
   // ============================================================
 
   @override
   Widget build(BuildContext context) {
-    final product = widget.product;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = Size(
+          constraints.maxWidth,
+          constraints.maxHeight,
+        );
 
-    return MouseRegion(
-      onEnter: (_) {
-        setState(() {
-          _isHovered = true;
-        });
-      },
-      onExit: (_) {
-        setState(() {
-          _isHovered = false;
-        });
-      },
-      child: AnimatedScale(
-        scale: _isPressed
-            ? 0.975
-            : (_isHovered ? 1.018 : 1),
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOutCubic,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(23),
-            border: Border.all(
-              color: _isHovered
-                  ? AppColors.pink.withValues(alpha: 0.35)
-                  : AppColors.divider,
-              width: _isHovered ? 1 : 0.8,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.pinkDark.withValues(
-                  alpha: _isHovered ? 0.12 : 0.055,
-                ),
-                blurRadius: _isHovered ? 27 : 18,
-                offset: Offset(
-                  0,
-                  _isHovered ? 12 : 7,
-                ),
-              ),
-            ],
-          ),
-          child: Material(
-            color: Colors.transparent,
-            borderRadius: BorderRadius.circular(23),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: widget.onTap,
-              onHighlightChanged: (pressed) {
-                if (!mounted) return;
+        return MouseRegion(
+          onEnter: _onHoverEnter,
+          onExit: _onHoverExit,
+          onHover: (event) {
+            _updatePointer(event, size);
+          },
+          child: AnimatedBuilder(
+            animation: _tiltController,
+            builder: (context, child) {
+              final tilt = _tiltAnimation?.value ?? Offset.zero;
 
-                setState(() {
-                  _isPressed = pressed;
-                });
-              },
-              splashColor:
-                  AppColors.pinkLight.withValues(alpha: 0.55),
-              highlightColor:
-                  AppColors.pinkLight.withValues(alpha: 0.2),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    flex: 6,
-                    child: _buildProductImage(product),
+              final matrix = Matrix4.identity()
+                ..setEntry(3, 2, 0.0015)
+                ..rotateX(tilt.dx)
+                ..rotateY(tilt.dy);
+
+              return Transform(
+                alignment: FractionalOffset.center,
+                transform: matrix,
+                child: AnimatedScale(
+                  scale: _isPressed
+                      ? 0.975
+                      : (_isHovered ? 1.025 : 1),
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 260),
+                    curve: Curves.easeOutCubic,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(23),
+                      border: Border.all(
+                        color: _isHovered
+                            ? AppColors.pink.withOpacity(0.45)
+                            : AppColors.divider,
+                        width: _isHovered ? 1.2 : 0.8,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.pinkDark.withOpacity(
+                            _isHovered ? 0.17 : 0.06,
+                          ),
+                          blurRadius: _isHovered ? 30 : 17,
+                          spreadRadius: _isHovered ? 1 : 0,
+                          offset: Offset(
+                            0,
+                            _isHovered ? 15 : 7,
+                          ),
+                        ),
+                      ],
+                    ),
+                    child: Material(
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(23),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: widget.onTap,
+                        onHighlightChanged: (pressed) {
+                          setState(() {
+                            _isPressed = pressed;
+                          });
+                        },
+                        splashColor:
+                            AppColors.pinkLight.withOpacity(0.5),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 6,
+                              child: _buildProductImage(),
+                            ),
+                            Expanded(
+                              flex: 5,
+                              child: _buildProductInformation(),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                  Expanded(
-                    flex: 5,
-                    child: _buildProductInformation(product),
-                  ),
-                ],
-              ),
-            ),
+                ),
+              );
+            },
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

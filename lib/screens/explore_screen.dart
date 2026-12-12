@@ -26,6 +26,7 @@ class ExploreScreen extends StatefulWidget {
 
 class _ExploreScreenState extends State<ExploreScreen>
     with TickerProviderStateMixin {
+
   // ============================================================
   // COMMIT 1 — STATE & ANIMATION CONTROLLERS
   // ============================================================
@@ -52,7 +53,7 @@ class _ExploreScreenState extends State<ExploreScreen>
 
     _entranceController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1100),
+      duration: const Duration(milliseconds: 2200),
     );
 
     _flowerController = AnimationController(
@@ -73,7 +74,7 @@ class _ExploreScreenState extends State<ExploreScreen>
   }
 
   // ============================================================
-  // COMMIT 2 — ANIMATION HELPERS
+  // COMMIT 2 — REUSABLE STAGGERED ENTRANCE ANIMATION
   // ============================================================
 
   Widget _entrance({
@@ -82,22 +83,28 @@ class _ExploreScreenState extends State<ExploreScreen>
     required double end,
     double distance = 24,
     double scale = 0.97,
+    Curve curve = Curves.easeOutCubic,
   }) {
     return AnimatedBuilder(
       animation: _entranceController,
       child: child,
       builder: (context, child) {
-        final progress = Curves.easeOutCubic.transform(
-          ((_entranceController.value - start) / (end - start))
-              .clamp(0.0, 1.0),
-        );
+        final rawProgress = (
+          (_entranceController.value - start) / (end - start)
+        ).clamp(0.0, 1.0);
+
+        final progress = curve.transform(rawProgress);
 
         return Opacity(
           opacity: progress,
           child: Transform.translate(
-            offset: Offset(0, distance * (1 - progress)),
+            offset: Offset(
+              0,
+              distance * (1 - progress),
+            ),
             child: Transform.scale(
               scale: scale + ((1 - scale) * progress),
+              alignment: Alignment.topCenter,
               child: child,
             ),
           ),
@@ -189,168 +196,266 @@ class _ExploreScreenState extends State<ExploreScreen>
   }
 
   // ============================================================
-  // COMMIT 5 — PREMIUM HEADER
+  // COMMIT 5 — PREMIUM STAGGERED HEADER
   // ============================================================
 
   Widget _buildHeader() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(23, 25, 23, 29),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color(0xFFF1D5E0),
-            Color(0xFFFFF8F5),
-            Color(0xFFF7E8EC),
-          ],
-        ),
-        borderRadius: BorderRadius.vertical(
-          bottom: Radius.circular(34),
-        ),
-      ),
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned(
-            right: -14,
-            top: -10,
-            child: AnimatedBuilder(
-              animation: _flowerController,
-              builder: (context, child) {
-                final value = _flowerController.value;
-
-                return Transform.translate(
-                  offset: Offset(
-                    0,
-                    math.sin(value * math.pi) * 9,
-                  ),
-                  child: Transform.rotate(
-                    angle: math.sin(value * math.pi) * 0.09,
-                    child: child,
-                  ),
-                );
-              },
-              child: Icon(
-                Icons.local_florist_rounded,
-                size: 130,
-                color: AppColors.pinkDark.withOpacity(0.075),
-              ),
-            ),
+    return _entrance(
+      start: 0,
+      end: 0.38,
+      distance: -38,
+      scale: 0.965,
+      curve: Curves.easeOutCubic,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(23, 25, 23, 29),
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color(0xFFF1D5E0),
+              Color(0xFFFFF8F5),
+              Color(0xFFF7E8EC),
+            ],
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _entrance(
-                start: 0,
-                end: 0.45,
-                distance: 15,
-                child: Row(
+          borderRadius: BorderRadius.vertical(
+            bottom: Radius.circular(34),
+          ),
+        ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth > 700;
+
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: 1000,
+                ),
+                child: Stack(
+                  clipBehavior: Clip.none,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(11),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.9),
-                        borderRadius: BorderRadius.circular(16),
-                        boxShadow: [
-                          BoxShadow(
-                            color:
-                                AppColors.pinkDark.withOpacity(0.09),
-                            blurRadius: 18,
-                            offset: const Offset(0, 6),
-                          ),
-                        ],
-                      ),
-                      child: const Icon(
-                        Icons.explore_rounded,
-                        color: AppColors.pinkDark,
-                        size: 23,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    const Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'F L O   B U C K E T',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.text,
-                            letterSpacing: 1.1,
+                    // FLOATING FLOWER DECORATION
+                    Positioned(
+                      right: -12,
+                      top: -12,
+                      child: IgnorePointer(
+                        child: AnimatedBuilder(
+                          animation: _flowerController,
+                          builder: (context, child) {
+                            final value = _flowerController.value;
+
+                            return Transform.translate(
+                              offset: Offset(
+                                0,
+                                math.sin(value * math.pi) * 10,
+                              ),
+                              child: Transform.rotate(
+                                angle: math.sin(
+                                  value * math.pi,
+                                ) * 0.10,
+                                child: child,
+                              ),
+                            );
+                          },
+                          child: Icon(
+                            Icons.local_florist_rounded,
+                            size: isWide ? 165 : 130,
+                            color: AppColors.pinkDark.withOpacity(
+                              0.075,
+                            ),
                           ),
                         ),
-                        SizedBox(height: 4),
-                        Text(
-                          'Discover your favorites',
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: AppColors.muted,
-                            letterSpacing: 0.2,
+                      ),
+                    ),
+
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+
+                        // ----------------------------------------
+                        // BRAND & LOGO — POP UP
+                        // ----------------------------------------
+
+                        _entrance(
+                          start: 0.12,
+                          end: 0.43,
+                          distance: -16,
+                          scale: 0.82,
+                          curve: Curves.easeOutBack,
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 48,
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withOpacity(0.9),
+                                  borderRadius: BorderRadius.circular(17),
+                                  border: Border.all(
+                                    color: Colors.white,
+                                    width: 1.4,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: AppColors.pinkDark
+                                          .withOpacity(0.09),
+                                      blurRadius: 18,
+                                      offset: const Offset(0, 6),
+                                    ),
+                                  ],
+                                ),
+                                child: const Icon(
+                                  Icons.explore_rounded,
+                                  color: AppColors.pinkDark,
+                                  size: 25,
+                                ),
+                              ),
+
+                              const SizedBox(width: 12),
+
+                              const Expanded(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'F L O   B U C K E T',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.text,
+                                        letterSpacing: 1.1,
+                                      ),
+                                    ),
+                                    SizedBox(height: 4),
+                                    Text(
+                                      'Discover your favorites',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        color: AppColors.muted,
+                                        letterSpacing: 0.2,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+
+                              Container(
+                                padding: const EdgeInsets.all(11),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withOpacity(0.85),
+                                  shape: BoxShape.circle,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: AppColors.roseGold
+                                          .withOpacity(0.08),
+                                      blurRadius: 12,
+                                      offset: const Offset(0, 4),
+                                    ),
+                                  ],
+                                ),
+                                child: const Icon(
+                                  Icons.spa_outlined,
+                                  size: 21,
+                                  color: AppColors.roseGold,
+                                ),
+                              ),
+                            ],
                           ),
+                        ),
+
+                        const SizedBox(height: 34),
+
+                        // ----------------------------------------
+                        // FIRST HEADLINE
+                        // ----------------------------------------
+
+                        _entrance(
+                          start: 0.25,
+                          end: 0.56,
+                          distance: 24,
+                          scale: 0.95,
+                          child: Text(
+                            'Find your',
+                            style: TextStyle(
+                              fontSize: isWide ? 39 : 31,
+                              height: 1.15,
+                              fontStyle: FontStyle.italic,
+                              fontWeight: FontWeight.w400,
+                              color: AppColors.text,
+                              letterSpacing: -0.8,
+                            ),
+                          ),
+                        ),
+
+                        const SizedBox(height: 2),
+
+                        // ----------------------------------------
+                        // SECOND HEADLINE
+                        // ----------------------------------------
+
+                        _entrance(
+                          start: 0.36,
+                          end: 0.68,
+                          distance: 27,
+                          scale: 0.93,
+                          curve: Curves.easeOutBack,
+                          child: Text(
+                            'perfect bloom.',
+                            style: TextStyle(
+                              fontSize: isWide ? 39 : 31,
+                              height: 1.2,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.pinkDark,
+                              letterSpacing: -1,
+                            ),
+                          ),
+                        ),
+
+                        const SizedBox(height: 11),
+
+                        // ----------------------------------------
+                        // DESCRIPTION
+                        // ----------------------------------------
+
+                        _entrance(
+                          start: 0.49,
+                          end: 0.76,
+                          distance: 17,
+                          scale: 0.98,
+                          child: const Text(
+                            'Jelajahi koleksi bunga pilihan untuk setiap\n'
+                            'momen berharga dalam hidupmu.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.muted,
+                              height: 1.65,
+                            ),
+                          ),
+                        ),
+
+                        const SizedBox(height: 25),
+
+                        // ----------------------------------------
+                        // SEARCH BAR — FINAL ENTRANCE
+                        // ----------------------------------------
+
+                        _entrance(
+                          start: 0.63,
+                          end: 0.96,
+                          distance: 32,
+                          scale: 0.91,
+                          curve: Curves.easeOutBack,
+                          child: _buildSearchField(),
                         ),
                       ],
                     ),
                   ],
                 ),
               ),
-
-              const SizedBox(height: 31),
-
-              _entrance(
-                start: 0.12,
-                end: 0.62,
-                distance: 20,
-                child: const Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Find your',
-                      style: TextStyle(
-                        fontSize: 31,
-                        height: 1.15,
-                        fontStyle: FontStyle.italic,
-                        fontWeight: FontWeight.w400,
-                        color: AppColors.text,
-                        letterSpacing: -0.8,
-                      ),
-                    ),
-                    Text(
-                      'perfect bloom.',
-                      style: TextStyle(
-                        fontSize: 31,
-                        height: 1.2,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.pinkDark,
-                        letterSpacing: -1,
-                      ),
-                    ),
-                    SizedBox(height: 10),
-                    Text(
-                      'Jelajahi koleksi bunga pilihan untuk setiap\n'
-                      'momen berharga dalam hidupmu.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.muted,
-                        height: 1.65,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 24),
-
-              _entrance(
-                start: 0.25,
-                end: 0.78,
-                distance: 17,
-                child: _buildSearchField(),
-              ),
-            ],
-          ),
-        ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -501,8 +606,7 @@ class _ExploreScreenState extends State<ExploreScreen>
                 boxShadow: isSelected
                     ? [
                         BoxShadow(
-                          color: AppColors.pinkDark
-                              .withOpacity(0.17),
+                          color: AppColors.pinkDark.withOpacity(0.17),
                           blurRadius: 15,
                           offset: const Offset(0, 5),
                         ),
@@ -526,8 +630,7 @@ class _ExploreScreenState extends State<ExploreScreen>
                     ),
                     child: Center(
                       child: AnimatedDefaultTextStyle(
-                        duration:
-                            const Duration(milliseconds: 250),
+                        duration: const Duration(milliseconds: 250),
                         curve: Curves.easeOut,
                         style: TextStyle(
                           fontSize: 11,
@@ -569,8 +672,10 @@ class _ExploreScreenState extends State<ExploreScreen>
             duration: const Duration(milliseconds: 550),
             curve: Curves.easeOutBack,
             builder: (context, value, child) {
+              final progress = value.clamp(0.0, 1.0);
+
               return Opacity(
-                opacity: value.clamp(0.0, 1.0),
+                opacity: progress,
                 child: Transform.scale(
                   scale: value,
                   child: child,
@@ -690,7 +795,7 @@ class _ExploreScreenState extends State<ExploreScreen>
   }
 
   // ============================================================
-  // MAIN BUILD
+  // COMMIT 10 — EXPLORE MAIN CONTENT
   // ============================================================
 
   @override
@@ -717,6 +822,7 @@ class _ExploreScreenState extends State<ExploreScreen>
         return CustomScrollView(
           physics: const BouncingScrollPhysics(),
           slivers: [
+
             // HEADER
             SliverToBoxAdapter(
               child: _buildHeader(),
@@ -725,9 +831,10 @@ class _ExploreScreenState extends State<ExploreScreen>
             // SECTION TITLE
             SliverToBoxAdapter(
               child: _entrance(
-                start: 0.22,
+                start: 0.35,
                 end: 0.72,
-                distance: 18,
+                distance: 22,
+                scale: 0.97,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(
                     22,
@@ -766,8 +873,7 @@ class _ExploreScreenState extends State<ExploreScreen>
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
                           color: AppColors.pinkLight,
-                          borderRadius:
-                              BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(14),
                         ),
                         child: const Icon(
                           Icons.auto_awesome_rounded,
@@ -784,70 +890,74 @@ class _ExploreScreenState extends State<ExploreScreen>
             // CATEGORIES
             SliverToBoxAdapter(
               child: _entrance(
-                start: 0.3,
-                end: 0.8,
-                distance: 14,
+                start: 0.45,
+                end: 0.79,
+                distance: 18,
+                scale: 0.97,
                 child: _buildCategories(),
               ),
             ),
 
             // PRODUCT COUNT
             SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  22,
-                  25,
-                  22,
-                  14,
-                ),
-                child: Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Our Flowers',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.text,
-                        ),
-                      ),
-                    ),
-                    AnimatedSwitcher(
-                      duration:
-                          const Duration(milliseconds: 350),
-                      switchInCurve: Curves.easeOutBack,
-                      switchOutCurve: Curves.easeInCubic,
-                      transitionBuilder: (child, animation) {
-                        return FadeTransition(
-                          opacity: animation,
-                          child: ScaleTransition(
-                            scale: animation,
-                            child: child,
-                          ),
-                        );
-                      },
-                      child: Container(
-                        key: ValueKey(filtered.length),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.pinkLight,
-                          borderRadius:
-                              BorderRadius.circular(20),
-                        ),
+              child: _entrance(
+                start: 0.53,
+                end: 0.84,
+                distance: 16,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    22,
+                    25,
+                    22,
+                    14,
+                  ),
+                  child: Row(
+                    children: [
+                      const Expanded(
                         child: Text(
-                          '${filtered.length} produk',
-                          style: const TextStyle(
-                            color: AppColors.pinkDark,
-                            fontSize: 10,
+                          'Our Flowers',
+                          style: TextStyle(
+                            fontSize: 16,
                             fontWeight: FontWeight.w700,
+                            color: AppColors.text,
                           ),
                         ),
                       ),
-                    ),
-                  ],
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 350),
+                        switchInCurve: Curves.easeOutBack,
+                        switchOutCurve: Curves.easeInCubic,
+                        transitionBuilder: (child, animation) {
+                          return FadeTransition(
+                            opacity: animation,
+                            child: ScaleTransition(
+                              scale: animation,
+                              child: child,
+                            ),
+                          );
+                        },
+                        child: Container(
+                          key: ValueKey(filtered.length),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.pinkLight,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            '${filtered.length} produk',
+                            style: const TextStyle(
+                              color: AppColors.pinkDark,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
