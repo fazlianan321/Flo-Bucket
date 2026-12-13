@@ -10,7 +10,12 @@ import '../utils/currency_formatter.dart';
 import '../widgets/flo_map_picker.dart';
 
 class CheckoutScreen extends StatefulWidget {
-  const CheckoutScreen({super.key});
+  final Map<String, dynamic>? customBouquet;
+
+  const CheckoutScreen({
+    super.key,
+    this.customBouquet,
+  });
 
   @override
   State<CheckoutScreen> createState() => _CheckoutScreenState();
@@ -55,12 +60,24 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   int _shippingRequestId = 0;
 
   bool get _isPickup => _deliveryMethod == 'pickup';
+  bool get _hasCustomBouquet => widget.customBouquet != null;
 
+int get _customBouquetPrice =>
+    (widget.customBouquet?['price'] as num?)?.toInt() ?? 0;
+
+int get _currentSubtotal =>
+    CartService.instance.totalPrice + _customBouquetPrice;
+
+bool get _hasItems =>
+    !CartService.instance.isEmpty || _hasCustomBouquet;
+
+int get _currentItemCount =>
+    CartService.instance.itemCount + (_hasCustomBouquet ? 1 : 0);
   int get _currentShippingCost =>
       _isPickup ? 0 : _shippingCost;
 
   int get _currentTotal =>
-      CartService.instance.totalPrice + _currentShippingCost;
+    _currentSubtotal + _currentShippingCost;
 
   @override
   void initState() {
@@ -256,10 +273,10 @@ Future<void> _submitCheckout() async {
     return;
   }
 
-  if (cart.isEmpty) {
-    _showMessage('Keranjang kamu masih kosong.');
-    return;
-  }
+  if (cart.isEmpty && !_hasCustomBouquet) {
+  _showMessage('Keranjang kamu masih kosong.');
+  return;
+}
 
   if (!_isPickup &&
       _addressController.text.trim().length < 10) {
@@ -390,9 +407,44 @@ Future<void> _submitCheckout() async {
         });
       }
 
-      savedSubtotal = subtotal;
+      // ============================================================
+// TAMBAHKAN CUSTOM BOUQUET JIKA ADA
+// ============================================================
 
-      final total = subtotal + shippingCost;
+if (_hasCustomBouquet) {
+  final custom = widget.customBouquet!;
+
+  final customPrice =
+      (custom['price'] as num?)?.toInt() ?? 0;
+
+  if (customPrice <= 0) {
+    throw Exception('Harga custom bouquet tidak valid.');
+  }
+
+  subtotal += customPrice;
+
+  orderItems.add({
+    'productId': null,
+    'productDocumentId': null,
+    'name': custom['name'] ?? 'Custom Bouquet',
+    'image': '',
+    'category': 'Custom Bouquet',
+    'price': customPrice,
+    'quantity': 1,
+    'subtotal': customPrice,
+    'isCustomBouquet': true,
+    'customDetails': {
+  'flowerQuantities': custom['flowerQuantities'] ?? {},
+  'wrapper': custom['wrapper'] ?? '',
+  'ribbon': custom['ribbon'] ?? '',
+  'accessory': custom['accessory'] ?? '',
+},
+  });
+}
+
+savedSubtotal = subtotal;
+
+final total = subtotal + shippingCost;
 
       if (total < 10000) {
         throw Exception(
@@ -591,11 +643,11 @@ Future<void> _submitCheckout() async {
               : AnimatedBuilder(
                   animation: cart,
                   builder: (context, _) {
-                    if (cart.isEmpty) {
-                      return const Center(
-                        child: Text('Keranjang kamu masih kosong.'),
-                      );
-                    }
+                    if (!_hasItems) {
+  return const Center(
+    child: Text('Keranjang kamu masih kosong.'),
+  );
+}
 
                     return Center(
                       child: ConstrainedBox(
@@ -818,71 +870,132 @@ Future<void> _submitCheckout() async {
 
                                     _sectionTitle(
                                       'Ringkasan Pesanan',
-                                      '${cart.itemCount} item dalam keranjang',
+                                      '$_currentItemCount item dalam pesanan',
                                     ),
                                     const SizedBox(height: 14),
 
-                                    ...cart.items.map((item) {
-                                      return Container(
-                                        margin: const EdgeInsets.only(
-                                          bottom: 10,
-                                        ),
-                                        padding: const EdgeInsets.all(13),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white,
-                                          borderRadius:
-                                              BorderRadius.circular(16),
-                                          border: Border.all(
-                                            color: AppColors.divider,
-                                          ),
-                                        ),
-                                        child: Row(
-                                          children: [
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(
-                                                    item.product.name,
-                                                    style: const TextStyle(
-                                                      color: AppColors.text,
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                      fontSize: 13,
-                                                    ),
-                                                  ),
-                                                  const SizedBox(height: 5),
-                                                  Text(
-                                                    '${item.quantity} × '
-                                                    '${formatRupiah(item.product.price)}',
-                                                    style: const TextStyle(
-                                                      color: AppColors.muted,
-                                                      fontSize: 11,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                            Text(
-                                              formatRupiah(
-                                                item.product.price *
-                                                    item.quantity,
-                                              ),
-                                              style: const TextStyle(
-                                                color: AppColors.pinkDark,
-                                                fontWeight: FontWeight.w800,
-                                                fontSize: 13,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      );
-                                    }),
-                                  ],
-                                ),
-                              ),
-                            ),
+                                    
+...cart.items.map((item) {
+  return Container(
+    margin: const EdgeInsets.only(bottom: 10),
+    padding: const EdgeInsets.all(13),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(
+        color: AppColors.divider,
+      ),
+    ),
+    child: Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                item.product.name,
+                style: const TextStyle(
+                  color: AppColors.text,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                '${item.quantity} × '
+                '${formatRupiah(item.product.price)}',
+                style: const TextStyle(
+                  color: AppColors.muted,
+                  fontSize: 11,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Text(
+          formatRupiah(
+            item.product.price * item.quantity,
+          ),
+          style: const TextStyle(
+            color: AppColors.pinkDark,
+            fontWeight: FontWeight.w800,
+            fontSize: 13,
+          ),
+        ),
+      ],
+    ),
+  );
+}),
+
+// ============================================================
+// CUSTOM BOUQUET
+// ============================================================
+
+if (_hasCustomBouquet)
+  Container(
+    margin: const EdgeInsets.only(bottom: 10),
+    padding: const EdgeInsets.all(13),
+    decoration: BoxDecoration(
+      color: AppColors.pinkLight.withValues(alpha: 0.45),
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(
+        color: AppColors.divider,
+      ),
+    ),
+    child: Row(
+      children: [
+        Container(
+          width: 45,
+          height: 45,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: const Icon(
+            Icons.local_florist_rounded,
+            color: AppColors.pinkDark,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Custom Bouquet',
+                style: TextStyle(
+                  color: AppColors.text,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                (widget.customBouquet!['flowers'] as List).join(', '),
+                style: const TextStyle(
+                  color: AppColors.muted,
+                  fontSize: 10,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Text(
+          formatRupiah(_customBouquetPrice),
+          style: const TextStyle(
+            color: AppColors.pinkDark,
+            fontWeight: FontWeight.w800,
+            fontSize: 12,
+          ),
+        ),
+      ],
+    ),
+  ),
+],
+),
+),
+),
+
 
                             _checkoutBottom(cart),
                           ],
@@ -1346,7 +1459,7 @@ Row(
       ),
     ),
     Text(
-      formatRupiah(cart.totalPrice),
+      formatRupiah(_currentSubtotal),
       style: const TextStyle(
         color: AppColors.text,
         fontWeight: FontWeight.w700,

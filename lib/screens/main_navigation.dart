@@ -60,9 +60,12 @@ class _MainNavigationState extends State<MainNavigation>
 
   List<Widget> get _pages => [
         HomeScreen(
-          isLoggedIn: isLoggedIn,
-          onRequireLogin: () => _openLogin(targetIndex: 0),
-        ),
+  isLoggedIn: isLoggedIn,
+  onRequireLogin: () => _openLogin(targetIndex: 0),
+
+  // Navigasi tombol Explore Our Collection
+  onExploreTap: () => _changePage(1),
+),
 
         ExploreScreen(
           isLoggedIn: isLoggedIn,

@@ -2,7 +2,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'product_detail_popup.dart';
 import '../data/flower_data.dart';
 import '../models/flower_product.dart';
@@ -15,11 +16,13 @@ import 'custom_bouquet_screen.dart';
 class HomeScreen extends StatefulWidget {
   final bool isLoggedIn;
   final VoidCallback onRequireLogin;
+  final VoidCallback? onExploreTap;
 
   const HomeScreen({
     super.key,
     required this.isLoggedIn,
     required this.onRequireLogin,
+    this.onExploreTap,
   });
 
   @override
@@ -1086,240 +1089,639 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  // ============================================================
-  // COMMIT 14 — CUSTOMER REVIEWS
-  // ============================================================
+// ============================================================
+// FIREBASE — SUBMIT CUSTOMER REVIEW
+// ============================================================
 
-  Widget _buildReviews() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _sectionTitle(
-          title: 'Words from the Heart',
-          subtitle: 'Cerita dan kesan dari pelanggan kami.',
-          trailing: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 11,
-              vertical: 7,
-            ),
-            decoration: BoxDecoration(
-              color: AppColors.pinkLight,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: const Text(
-              'CUSTOMER LOVE',
-              style: TextStyle(
-                color: AppColors.pinkDark,
-                fontSize: 9,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.7,
-              ),
-            ),
-          ),
-        ),
+Future<void> _showReviewDialog(List<FlowerProduct> products) async {
+  final user = FirebaseAuth.instance.currentUser;
 
-        // Rating summary
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 22),
-          child: Container(
-            padding: const EdgeInsets.all(17),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [
-                  Color(0xFFFFF4F5),
-                  Color(0xFFFFFAF8),
-                ],
-              ),
-              borderRadius: BorderRadius.circular(21),
-              border: Border.all(
-                color: AppColors.pink.withOpacity(0.13),
-              ),
+  if (!widget.isLoggedIn || user == null) {
+    widget.onRequireLogin();
+    return;
+  }
+
+  if (!user.emailVerified) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Silakan verifikasi email terlebih dahulu.'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+    return;
+  }
+
+  final commentController = TextEditingController();
+  final productNames = products.map((product) => product.name).toList();
+
+  if (!productNames.contains('Custom Bouquet')) {
+    productNames.add('Custom Bouquet');
+  }
+
+  String selectedProduct = productNames.isNotEmpty
+      ? productNames.first
+      : 'Custom Bouquet';
+
+  int selectedRating = 5;
+  bool submitting = false;
+
+  await showDialog(
+    context: context,
+    barrierDismissible: !submitting,
+    builder: (dialogContext) {
+      return StatefulBuilder(
+        builder: (context, setDialogState) {
+          return Dialog(
+            backgroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(25),
             ),
-            child: Row(
-              children: [
-                const Column(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 450),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      '4.9',
+                    const Text(
+                      'Share Your Story',
                       style: TextStyle(
-                        fontSize: 34,
+                        fontSize: 23,
                         fontWeight: FontWeight.w800,
                         color: AppColors.text,
-                        letterSpacing: -1.5,
                       ),
                     ),
-                    SizedBox(height: 3),
+                    const SizedBox(height: 7),
+                    const Text(
+                      'Bagikan pengalamanmu bersama Flo Bucket.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 23),
+
+                    const Text(
+                      'Pilih produk',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.text,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+
+                    DropdownButtonFormField<String>(
+                      value: selectedProduct,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        filled: true,
+                        fillColor: const Color(0xFFFFF7F8),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                      items: productNames.map((name) {
+                        return DropdownMenuItem(
+                          value: name,
+                          child: Text(
+                            name,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        );
+                      }).toList(),
+                      onChanged: (value) {
+                        if (value != null) {
+                          setDialogState(() {
+                            selectedProduct = value;
+                          });
+                        }
+                      },
+                    ),
+
+                    const SizedBox(height: 20),
+
+                    const Text(
+                      'Berikan rating',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.text,
+                      ),
+                    ),
+                    const SizedBox(height: 9),
+
                     Row(
-                      children: [
-                        Icon(Icons.star_rounded,
-                            size: 14, color: Color(0xFFE5AA50)),
-                        Icon(Icons.star_rounded,
-                            size: 14, color: Color(0xFFE5AA50)),
-                        Icon(Icons.star_rounded,
-                            size: 14, color: Color(0xFFE5AA50)),
-                        Icon(Icons.star_rounded,
-                            size: 14, color: Color(0xFFE5AA50)),
-                        Icon(Icons.star_rounded,
-                            size: 14, color: Color(0xFFE5AA50)),
-                      ],
+                      children: List.generate(5, (index) {
+                        final rating = index + 1;
+
+                        return IconButton(
+                          onPressed: () {
+                            setDialogState(() {
+                              selectedRating = rating;
+                            });
+                          },
+                          icon: Icon(
+                            rating <= selectedRating
+                                ? Icons.star_rounded
+                                : Icons.star_outline_rounded,
+                            color: const Color(0xFFE5AA50),
+                            size: 31,
+                          ),
+                        );
+                      }),
+                    ),
+
+                    const SizedBox(height: 12),
+
+                    const Text(
+                      'Ceritakan pengalamanmu',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.text,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+
+                    TextField(
+                      controller: commentController,
+                      maxLines: 4,
+                      maxLength: 500,
+                      decoration: InputDecoration(
+                        hintText: 'Tuliskan ulasanmu di sini...',
+                        filled: true,
+                        fillColor: const Color(0xFFFFF7F8),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: submitting
+                            ? null
+                            : () async {
+                                final comment =
+                                    commentController.text.trim();
+
+                                if (comment.length < 10) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Ulasan minimal 10 karakter.',
+                                      ),
+                                    ),
+                                  );
+                                  return;
+                                }
+
+                                setDialogState(() {
+                                  submitting = true;
+                                });
+
+                                try {
+                                  final currentUser =
+                                      FirebaseAuth.instance.currentUser;
+
+                                  if (currentUser == null ||
+                                      !currentUser.emailVerified) {
+                                    throw Exception(
+                                      'Akun belum terverifikasi.',
+                                    );
+                                  }
+
+                                  final displayName =
+                                      currentUser.displayName?.trim();
+
+                                  final name = displayName != null &&
+                                          displayName.isNotEmpty
+                                      ? displayName
+                                      : currentUser.email!
+                                          .split('@')
+                                          .first;
+
+                                  await FirebaseFirestore.instance
+                                      .collection('reviews')
+                                      .add({
+                                    'userId': currentUser.uid,
+                                    'name': name,
+                                    'product': selectedProduct,
+                                    'rating': selectedRating,
+                                    'comment': comment,
+                                    'createdAt':
+                                        FieldValue.serverTimestamp(),
+                                  });
+
+                                  if (!mounted) return;
+
+                                  Navigator.pop(dialogContext);
+
+                                  ScaffoldMessenger.of(this.context)
+                                    .showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Terima kasih! Ulasan berhasil dikirim.',
+                                    ),
+                                    behavior: SnackBarBehavior.floating,
+                                  ),
+                                );
+                                } catch (e) {
+                                  setDialogState(() {
+                                    submitting = false;
+                                  });
+
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'Gagal mengirim ulasan: $e',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.pinkDark,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        child: submitting
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text(
+                                'Kirim Ulasan',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                      ),
                     ),
                   ],
                 ),
-                const SizedBox(width: 20),
-                Container(
-                  width: 1,
-                  height: 48,
-                  color: AppColors.pink.withOpacity(0.2),
+              ),
+            ),
+          );
+        },
+      );
+    },
+  );
+
+  commentController.dispose();
+}
+  // ============================================================
+// COMMIT 14 — FIREBASE CUSTOMER REVIEWS
+// ============================================================
+
+Widget _buildReviews(List<FlowerProduct> products) {
+  return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+    stream: FirebaseFirestore.instance
+        .collection('reviews')
+        .orderBy('createdAt', descending: true)
+        .snapshots(),
+    builder: (context, snapshot) {
+      final customerReviews = <_CustomerReview>[];
+
+      if (snapshot.hasData) {
+        for (final document in snapshot.data!.docs) {
+          final data = document.data();
+
+          customerReviews.add(
+            _CustomerReview(
+              name: data['name']?.toString() ?? 'Flo Bucket Customer',
+              initials: _getInitials(
+                data['name']?.toString() ?? 'FC',
+              ),
+              product: data['product']?.toString() ?? 'Flower Collection',
+              rating: (data['rating'] as num?)?.toInt() ?? 5,
+              comment: data['comment']?.toString() ?? '',
+              isSample: false,
+            ),
+          );
+        }
+      }
+
+      final reviews = [
+        ...customerReviews,
+        ..._reviews,
+      ];
+
+      final totalRating = customerReviews.fold<int>(
+        0,
+        (total, review) => total + review.rating,
+      );
+
+      final averageRating = customerReviews.isNotEmpty
+          ? (totalRating / customerReviews.length).toStringAsFixed(1)
+          : '4.9';
+
+      final reviewCount = customerReviews.length;
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle(
+            title: 'Words from the Heart',
+            subtitle: 'Cerita dan kesan dari pelanggan Flo Bucket.',
+            trailing: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 11,
+                vertical: 7,
+              ),
+              decoration: BoxDecoration(
+                color: AppColors.pinkLight,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: const Text(
+                'CUSTOMER LOVE',
+                style: TextStyle(
+                  color: AppColors.pinkDark,
+                  fontSize: 9,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.7,
                 ),
-                const SizedBox(width: 18),
-                const Expanded(
-                  child: Column(
+              ),
+            ),
+          ),
+
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 22),
+            child: Container(
+              padding: const EdgeInsets.all(19),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [
+                    Color(0xFFFFF1F4),
+                    Color(0xFFFFFAF8),
+                  ],
+                ),
+                borderRadius: BorderRadius.circular(23),
+                border: Border.all(
+                  color: AppColors.pink.withOpacity(0.15),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.pinkDark.withOpacity(0.05),
+                    blurRadius: 20,
+                    offset: const Offset(0, 7),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Made with love, loved by you.',
-                        style: TextStyle(
-                          color: AppColors.text,
-                          fontSize: 12,
+                        averageRating,
+                        style: const TextStyle(
+                          fontSize: 35,
                           fontWeight: FontWeight.w800,
+                          color: AppColors.text,
+                          letterSpacing: -1.5,
                         ),
                       ),
-                      SizedBox(height: 5),
+                      const Row(
+                        children: [
+                          Icon(Icons.star_rounded,
+                              color: Color(0xFFE5AA50), size: 14),
+                          Icon(Icons.star_rounded,
+                              color: Color(0xFFE5AA50), size: 14),
+                          Icon(Icons.star_rounded,
+                              color: Color(0xFFE5AA50), size: 14),
+                          Icon(Icons.star_rounded,
+                              color: Color(0xFFE5AA50), size: 14),
+                          Icon(Icons.star_rounded,
+                              color: Color(0xFFE5AA50), size: 14),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(width: 19),
+                  Container(
+                    height: 48,
+                    width: 1,
+                    color: AppColors.pink.withOpacity(0.2),
+                  ),
+                  const SizedBox(width: 17),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Made with love, loved by you.',
+                          style: TextStyle(
+                            color: AppColors.text,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          reviewCount > 0
+                              ? '$reviewCount ulasan pelanggan telah dibagikan.'
+                              : 'Setiap rangkaian bunga memiliki cerita tersendiri.',
+                          style: const TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 10,
+                            height: 1.6,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 18),
+
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 22),
+            child: Material(
+              color: AppColors.pinkDark,
+              borderRadius: BorderRadius.circular(15),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(15),
+                onTap: () => _showReviewDialog(products),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: 17,
+                    vertical: 14,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.rate_review_outlined,
+                        color: Colors.white,
+                        size: 17,
+                      ),
+                      SizedBox(width: 9),
                       Text(
-                        'Setiap rangkaian bunga memiliki cerita '
-                        'dan kesan tersendiri.',
+                        'Tulis Ulasanmu',
                         style: TextStyle(
-                          color: AppColors.muted,
-                          fontSize: 10,
-                          height: 1.6,
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ],
                   ),
                 ),
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 19),
+
+          SizedBox(
+            height: 246,
+            child: PageView.builder(
+              controller: _reviewPageController,
+              itemCount: reviews.length,
+              onPageChanged: (index) {
+                setState(() {
+                  _activeReview = index;
+                });
+              },
+              itemBuilder: (context, index) {
+                final review = reviews[index];
+
+                return AnimatedBuilder(
+                  animation: _reviewPageController,
+                  builder: (context, child) {
+                    double page = _activeReview.toDouble();
+
+                    if (_reviewPageController.hasClients &&
+                        _reviewPageController.position.hasContentDimensions) {
+                      page = _reviewPageController.page ?? page;
+                    }
+
+                    final distance =
+                        (page - index).abs().clamp(0.0, 1.0);
+
+                    return Transform.scale(
+                      scale: 1 - (distance * 0.045),
+                      child: child,
+                    );
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.only(
+                      left: 5,
+                      right: 10,
+                      bottom: 8,
+                    ),
+                    child: _ReviewCard(review: review),
+                  ),
+                );
+              },
+            ),
+          ),
+
+          const SizedBox(height: 7),
+
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 22),
+            child: Row(
+              children: [
+                Row(
+                  children: List.generate(
+                    reviews.length,
+                    (index) {
+                      final selected = _activeReview == index;
+
+                      return AnimatedContainer(
+                        duration: const Duration(milliseconds: 300),
+                        margin: const EdgeInsets.only(right: 5),
+                        width: selected ? 23 : 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? AppColors.pinkDark
+                              : AppColors.pink.withOpacity(0.3),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const Spacer(),
+                _reviewArrowButton(
+                  icon: Icons.arrow_back_rounded,
+                  onTap: () {
+                    if (_activeReview > 0) {
+                      _reviewPageController.previousPage(
+                        duration: const Duration(milliseconds: 450),
+                        curve: Curves.easeOutCubic,
+                      );
+                    }
+                  },
+                ),
+                const SizedBox(width: 9),
+                _reviewArrowButton(
+                  icon: Icons.arrow_forward_rounded,
+                  onTap: () {
+                    if (_activeReview < reviews.length - 1) {
+                      _reviewPageController.nextPage(
+                        duration: const Duration(milliseconds: 450),
+                        curve: Curves.easeOutCubic,
+                      );
+                    }
+                  },
+                ),
               ],
             ),
           ),
-        ),
 
-        const SizedBox(height: 20),
-
-        // Review carousel
-        SizedBox(
-          height: 246,
-          child: PageView.builder(
-            controller: _reviewPageController,
-            itemCount: _reviews.length,
-            onPageChanged: (index) {
-              setState(() {
-                _activeReview = index;
-              });
-            },
-            itemBuilder: (context, index) {
-              final review = _reviews[index];
-
-              return AnimatedBuilder(
-                animation: _reviewPageController,
-                builder: (context, child) {
-                  double page = 0;
-
-                  if (_reviewPageController.hasClients &&
-                      _reviewPageController.position.hasContentDimensions) {
-                    page = _reviewPageController.page ??
-                        _activeReview.toDouble();
-                  } else {
-                    page = _activeReview.toDouble();
-                  }
-
-                  final distance = (page - index).abs().clamp(0.0, 1.0);
-                  final scale = 1 - (distance * 0.045);
-
-                  return Transform.scale(
-                    scale: scale,
-                    child: child,
-                  );
-                },
-                child: Padding(
-                  padding: const EdgeInsets.only(
-                    left: 5,
-                    right: 10,
-                    bottom: 8,
-                  ),
-                  child: _ReviewCard(review: review),
-                ),
-              );
-            },
-          ),
-        ),
-
-        const SizedBox(height: 7),
-
-        // Carousel controls
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 22),
-          child: Row(
-            children: [
-              Row(
-                children: List.generate(
-                  _reviews.length,
-                  (index) {
-                    final selected = _activeReview == index;
-
-                    return AnimatedContainer(
-                      duration: const Duration(milliseconds: 300),
-                      curve: Curves.easeOutCubic,
-                      margin: const EdgeInsets.only(right: 5),
-                      width: selected ? 23 : 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        color: selected
-                            ? AppColors.pinkDark
-                            : AppColors.pink.withOpacity(0.3),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    );
-                  },
-                ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(22, 12, 22, 0),
+            child: Text(
+              'Ulasan pelanggan ditampilkan dari Firebase. '
+              'Ulasan contoh ditandai secara terpisah.',
+              style: TextStyle(
+                fontSize: 9,
+                color: AppColors.textLight,
+                fontStyle: FontStyle.italic,
               ),
-              const Spacer(),
-              _reviewArrowButton(
-                icon: Icons.arrow_back_rounded,
-                onTap: () {
-                  _reviewPageController.previousPage(
-                    duration: const Duration(milliseconds: 450),
-                    curve: Curves.easeOutCubic,
-                  );
-                },
-              ),
-              const SizedBox(width: 9),
-              _reviewArrowButton(
-                icon: Icons.arrow_forward_rounded,
-                onTap: () {
-                  _reviewPageController.nextPage(
-                    duration: const Duration(milliseconds: 450),
-                    curve: Curves.easeOutCubic,
-                  );
-                },
-              ),
-            ],
-          ),
-        ),
-
-        const Padding(
-          padding: EdgeInsets.fromLTRB(22, 12, 22, 0),
-          child: Text(
-            'Catatan: ulasan di atas merupakan data demo.',
-            style: TextStyle(
-              fontSize: 9,
-              color: AppColors.textLight,
-              fontStyle: FontStyle.italic,
             ),
           ),
-        ),
-      ],
-    );
+        ],
+      );
+    },
+  );
+}
+
+String _getInitials(String name) {
+  final parts = name.trim().split(RegExp(r'\s+'));
+
+  if (parts.isEmpty) return 'FC';
+
+  if (parts.length == 1) {
+    return parts.first.isNotEmpty
+        ? parts.first.substring(0, 1).toUpperCase()
+        : 'FC';
   }
+
+  return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
+}
 
   Widget _reviewArrowButton({
     required IconData icon,
@@ -1525,7 +1927,7 @@ class _HomeScreenState extends State<HomeScreen>
           borderRadius: BorderRadius.circular(14),
           child: InkWell(
             borderRadius: BorderRadius.circular(14),
-            onTap: openCustomBouquet,
+            onTap: widget.onExploreTap,
             child: Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: 17,
@@ -1919,12 +2321,12 @@ class _HomeScreenState extends State<HomeScreen>
               _buildProductGrid(filteredProducts),
 
             // CUSTOMER REVIEWS
-            SliverToBoxAdapter(
-              child: _sectionReveal(
-                index: 6,
-                child: _buildReviews(),
-              ),
-            ),
+SliverToBoxAdapter(
+  child: _sectionReveal(
+    index: 6,
+    child: _buildReviews(products),
+  ),
+),
 
             // ABOUT FLO BUCKET
             SliverToBoxAdapter(
@@ -1962,6 +2364,7 @@ class _CustomerReview {
   final String product;
   final int rating;
   final String comment;
+  final bool isSample;
 
   const _CustomerReview({
     required this.name,
@@ -1969,12 +2372,10 @@ class _CustomerReview {
     required this.product,
     required this.rating,
     required this.comment,
+    this.isSample = true,
   });
 }
 
-// ============================================================
-// COMMIT 18 — PREMIUM REVIEW CARD
-// ============================================================
 
 class _ReviewCard extends StatefulWidget {
   final _CustomerReview review;
@@ -2167,13 +2568,16 @@ class _ReviewCardState extends State<_ReviewCard>
                         size: 13,
                       ),
                       const SizedBox(width: 5),
-                      const Text(
-                        'Sample review',
-                        style: TextStyle(
-                          color: AppColors.muted,
-                          fontSize: 9,
-                        ),
-                      ),
+                      Text(
+  review.isSample ? 'Sample review' : 'Customer review',
+  style: TextStyle(
+    color: review.isSample
+        ? AppColors.muted
+        : AppColors.pinkDark,
+    fontSize: 9,
+    fontWeight: FontWeight.w600,
+  ),
+),
                       const Spacer(),
                       const Text(
                         'FLO BUCKET',

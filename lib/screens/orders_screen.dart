@@ -17,6 +17,7 @@ class OrdersScreen extends StatefulWidget {
   State<OrdersScreen> createState() => _OrdersScreenState();
 }
 
+
 class _OrdersScreenState extends State<OrdersScreen> {
   String _selectedFilter = 'Semua';
   int _refreshKey = 0;
@@ -33,8 +34,6 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final user = FirebaseAuth.instance.currentUser;
-
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -64,77 +63,87 @@ class _OrdersScreenState extends State<OrdersScreen> {
             ),
           ],
         ),
-        actions: [
-          IconButton(
-            tooltip: 'Muat ulang',
-            onPressed: () => setState(() => _refreshKey++),
-            icon: const Icon(
-              Icons.refresh_rounded,
-              color: AppColors.pinkDark,
-            ),
-          ),
-          const SizedBox(width: 10),
-        ],
+        // Tombol refresh manual sudah dihapus.
       ),
       body: SafeArea(
         top: false,
-        child: user == null
-            ? const _NotLoggedIn()
-            : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                key: ValueKey(_refreshKey),
-                stream: FirebaseFirestore.instance
-                    .collection('orders')
-                    .where('userId', isEqualTo: user.uid)
-                    .snapshots(),
-                builder: (context, snapshot) {
-                  if (snapshot.hasError) {
-                    return _OrderError(
-                      onRetry: () => setState(() => _refreshKey++),
-                    );
-                  }
+        child: StreamBuilder<User?>(
+          // Mendengarkan perubahan login/logout Firebase secara realtime.
+          stream: FirebaseAuth.instance.userChanges(),
+          initialData: FirebaseAuth.instance.currentUser,
+          builder: (context, authSnapshot) {
+            if (authSnapshot.hasError) {
+              return const _OrderError();
+            }
 
-                  if (!snapshot.hasData) {
-                    return const _LoadingOrders();
-                  }
+            final user = authSnapshot.data;
 
-                  final orders = snapshot.data!.docs.toList();
+            if (user == null) {
+              return const _NotLoggedIn();
+            }
 
-                  orders.sort((a, b) {
-                    return _dateFrom(b.data()['createdAt'])
-                        .compareTo(_dateFrom(a.data()['createdAt']));
-                  });
-
-                  return LayoutBuilder(
-                    builder: (context, constraints) {
-                      final maxWidth =
-                          constraints.maxWidth >= 1100 ? 1000.0 : 850.0;
-
-                      return Center(
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: maxWidth),
-                          child: orders.isEmpty
-                              ? const _EmptyOrders()
-                              : _OrdersContent(
-                                  orders: orders,
-                                  selectedFilter: _selectedFilter,
-                                  filters: _filters,
-                                  onFilterChanged: (value) {
-                                    setState(() => _selectedFilter = value);
-                                  },
-                                ),
-                        ),
-                      );
+            // User sudah login: langsung dengarkan pesanan miliknya.
+            return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              key: ValueKey('${user.uid}_$_refreshKey'),
+              stream: FirebaseFirestore.instance
+                  .collection('orders')
+                  .where('userId', isEqualTo: user.uid)
+                  .snapshots(),
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return _OrderError(
+                    onRetry: () {
+                      setState(() => _refreshKey++);
                     },
                   );
-                },
-              ),
+                }
+
+                if (!snapshot.hasData) {
+                  return const _LoadingOrders();
+                }
+
+                final orders = snapshot.data!.docs.toList();
+
+                orders.sort((a, b) {
+                  return _dateFrom(b.data()['createdAt'])
+                      .compareTo(_dateFrom(a.data()['createdAt']));
+                });
+
+                return LayoutBuilder(
+                  builder: (context, constraints) {
+                    final maxWidth =
+                        constraints.maxWidth >= 1100 ? 1000.0 : 850.0;
+
+                    return Center(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: maxWidth,
+                        ),
+                        child: orders.isEmpty
+                            ? const _EmptyOrders()
+                            : _OrdersContent(
+                                orders: orders,
+                                selectedFilter: _selectedFilter,
+                                filters: _filters,
+                                onFilterChanged: (value) {
+                                  setState(() {
+                                    _selectedFilter = value;
+                                  });
+                                },
+                              ),
+                      ),
+                    );
+                  },
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }
 }
 
-// ============================================================
-// MAIN ORDERS CONTENT
 // ============================================================
 
 class _OrdersContent extends StatelessWidget {
@@ -2356,10 +2365,13 @@ class _LoadingOrders extends StatelessWidget {
   }
 }
 
-class _OrderError extends StatelessWidget {
-  final VoidCallback onRetry;
 
-  const _OrderError({required this.onRetry});
+class _OrderError extends StatelessWidget {
+  final VoidCallback? onRetry;
+
+  const _OrderError({
+    this.onRetry,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -2386,7 +2398,7 @@ class _OrderError extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Periksa koneksi internet dan Firestore Rules '
+              'Periksa koneksi internet dan akses Firestore, '
               'kemudian coba kembali.',
               textAlign: TextAlign.center,
               style: TextStyle(
@@ -2395,14 +2407,16 @@ class _OrderError extends StatelessWidget {
                 height: 1.6,
               ),
             ),
-            const SizedBox(height: 18),
-            FilledButton(
-              onPressed: onRetry,
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.pinkDark,
+            if (onRetry != null) ...[
+              const SizedBox(height: 18),
+              FilledButton(
+                onPressed: onRetry,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.pinkDark,
+                ),
+                child: const Text('Coba Lagi'),
               ),
-              child: const Text('Coba Lagi'),
-            ),
+            ],
           ],
         ),
       ),

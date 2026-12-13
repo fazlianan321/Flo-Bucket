@@ -752,56 +752,59 @@ class _LoginScreenState extends State<LoginScreen>
       ),
     );
   }
+ 
 
-  Widget _wideLayout() {
-    return _staggered(
-      start: .08,
-      end: .78,
-      offset: const Offset(0, 22),
-      beginScale: .975,
-      child: Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(32),
-          border: Border.all(
-            color: AppColors.divider.withValues(alpha: .8),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.text.withValues(alpha: .075),
-              blurRadius: 55,
-              offset: const Offset(0, 22),
-            ),
-          ],
+Widget _wideLayout() {
+  return _staggered(
+    start: .08,
+    end: .78,
+    offset: const Offset(0, 22),
+    beginScale: .975,
+    child: Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(32),
+        border: Border.all(
+          color: AppColors.divider.withValues(alpha: .8),
         ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              flex: 5,
-              child: _brandPanel(),
-            ),
-            Expanded(
-              flex: 5,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 45,
-                  vertical: 48,
-                ),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 420),
-                    child: _formContent(),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.text.withValues(alpha: .075),
+            blurRadius: 55,
+            offset: const Offset(0, 22),
+          ),
+        ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            flex: 5,
+            child: _brandPanel(),
+          ),
+          Expanded(
+            flex: 5,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 45,
+                vertical: 48,
+              ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: 420,
                   ),
+                  child: _formContent(),
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
-    );
-  }
+    ),
+  );
+}
 
   // ============================================================
   // BRAND PANEL
